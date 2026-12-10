@@ -33,7 +33,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network Svg Test WebSockets)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Sql Widgets Network Svg Test WebSockets)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(unofficial-sodium CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -94,6 +94,10 @@ set(HUGINN_CORE_SOURCES
     src/core/gateway/gateway_client.h
     src/core/identity/mnemonic.cpp
     src/core/identity/mnemonic.h
+    src/core/session/session_controller.cpp
+    src/core/session/session_controller.h
+    src/core/store/database.cpp
+    src/core/store/database.h
     src/core/identity/secure_store.cpp
     src/core/identity/secure_store.h
     src/core/voice/voice_engine.h
@@ -111,7 +115,7 @@ add_library(huginn-core STATIC ${HUGINN_CORE_SOURCES})
 
 target_include_directories(huginn-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(huginn-core
-    PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets unofficial-sodium::sodium
+    PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::WebSockets unofficial-sodium::sodium
     PRIVATE huginn-warnings qt6keychain nlohmann_json::nlohmann_json
 )
 target_compile_definitions(huginn-core PUBLIC
@@ -171,6 +175,7 @@ if(HUGINN_BUILD_TESTS)
         test_identity_manager
         test_logging
         test_secure_store
+        test_store
         test_voice_engine
     )
     foreach(test_name IN LISTS HUGINN_UNIT_TESTS)
@@ -197,6 +202,14 @@ if(HUGINN_BUILD_TESTS)
     target_include_directories(test_auth PRIVATE tests/integration)
     add_test(NAME test_auth COMMAND test_auth)
     set_tests_properties(test_auth PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_session tests/integration/test_session.cpp)
+    target_link_libraries(test_session PRIVATE huginn-core Qt6::Test Qt6::WebSockets huginn-warnings)
+    target_include_directories(test_session PRIVATE tests/integration)
+    add_test(NAME test_session COMMAND test_session)
+    set_tests_properties(test_session PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 

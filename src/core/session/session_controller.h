@@ -1,0 +1,89 @@
+// Huginn Client — the native, TeamSpeak-style desktop client for the Huginn network.
+// Copyright (C) 2026 Artemii Fedotov (n45037)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "core/api/auth.h"
+#include "core/api/discovery.h"
+#include "core/api/http_client.h"
+#include "core/gateway/gateway_client.h"
+#include "core/store/database.h"
+#include "model/shell_state.h"
+
+#include <QJsonObject>
+#include <QObject>
+#include <QString>
+
+class QTimer;
+
+namespace huginn::session {
+
+/// Owns the cached nest state and the gateway for one session. Persists
+/// message events before acknowledging them, keeps the nest sequence, clears
+/// derived state when a resume is rejected, and runs the message outbox.
+///
+/// The controller currently lives on the thread that creates it; ADR 0004
+/// moves it to the session thread with the rest of the core services. Every
+/// call is asynchronous.
+class SessionController final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit SessionController(QString dataDir, QObject* parent = nullptr);
+    ~SessionController() override;
+
+    /// Opens the cache and starts a fresh gateway session. Resume tokens are
+    /// kept in memory by the gateway only.
+    void start(const api::NestDiscovery& discovery, const api::AuthTokens& tokens);
+    void stop();
+
+    [[nodiscard]] model::ConnectionState state() const;
+    [[nodiscard]] bool cacheOpen() const;
+
+    /// Queues a message with a stable nonce. The request is attempted when the
+    /// gateway is online and retried with backoff.
+    [[nodiscard]] QString enqueueMessage(const QString& channelId, const QString& content,
+                                         QString* error = nullptr);
+
+    void flushOutbox();
+
+signals:
+    void stateChanged(huginn::model::ConnectionState state);
+    void reconnecting(int seconds);
+    void messageCached(qint64 sequence, const QString& channelId, const QString& messageId);
+    void resyncRequired();
+    void outboxSent(const QString& nonce);
+    void errorOccurred(const QString& message);
+
+private:
+    void persistDispatch(qint64 sequence, const QString& event, const QJsonObject& data);
+    void scheduleOutboxRetry(int delayMs);
+    void sendOutboxEntry(const store::OutboxRecord& entry);
+
+    QString dataDir_;
+    store::Database database_;
+    gateway::GatewayClient gateway_;
+    api::HttpClient http_;
+    QTimer* outboxTimer_ = nullptr;
+
+    api::NestDiscovery discovery_;
+    api::AuthTokens tokens_;
+    QString nestUrl_;
+    bool started_ = false;
+    bool outboxBusy_ = false;
+};
+
+} // namespace huginn::session

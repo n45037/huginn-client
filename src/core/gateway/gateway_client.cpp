@@ -178,6 +178,19 @@ qint64 GatewayClient::lastSequence() const {
     return lastSequence_;
 }
 
+void GatewayClient::setAutoAck(bool enabled) {
+    autoAck_ = enabled;
+}
+
+void GatewayClient::acknowledge(qint64 sequence) {
+    if (!ready_ || sequence <= acknowledgedSequence_) {
+        return;
+    }
+    acknowledgedSequence_ = std::min(sequence, lastSequence_);
+    ackScheduled_ = true;
+    ackTimer_->start(500);
+}
+
 void GatewayClient::start(const api::NestDiscovery& discovery, const api::AuthTokens& tokens) {
     discovery_ = discovery;
     tokens_ = tokens;
@@ -384,7 +397,7 @@ void GatewayClient::handleDispatch(const QJsonObject& document) {
     lastSequence_ = sequence;
     expectedSequence_ = sequence + 1;
     emit dispatch(sequence, event, body.value(QStringLiteral("data")).toObject());
-    if (lastSequence_ > acknowledgedSequence_) {
+    if (autoAck_ && lastSequence_ > acknowledgedSequence_) {
         ackScheduled_ = true;
         ackTimer_->start(500);
     }

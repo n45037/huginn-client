@@ -51,6 +51,11 @@ public:
     [[nodiscard]] model::ConnectionState state() const;
     [[nodiscard]] qint64 lastSequence() const;
 
+    /// C07 and later set this to false and call `acknowledge` after persisting.
+    /// The default acknowledges as soon as the dispatch is emitted.
+    void setAutoAck(bool enabled);
+    void acknowledge(qint64 sequence);
+
 signals:
     void stateChanged(huginn::model::ConnectionState state);
     void reconnecting(int seconds);
@@ -97,6 +102,7 @@ private:
     bool stopping_ = false;
     bool ready_ = false;
     bool ackScheduled_ = false;
+    bool autoAck_ = true;
     model::ConnectionState state_ = model::ConnectionState::Disconnected;
 };
 
