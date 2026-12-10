@@ -1,9 +1,10 @@
 # Architecture
 
-Status: C01–C03 complete. The build, the themed TeamSpeak-style shell, the
-configuration, logging, crash handling, the voice engine boundary with a real
-libwebrtc backend, and the test and CI harness exist. Protocol, network, store,
-and voice session code arrive in later chunks.
+Status: C01–C04 complete. The build, the themed shell, the portable identity
+with keychain and vault storage, the onboarding flow, configuration, logging,
+crash handling, the voice engine boundary with a real libwebrtc backend, and the
+test and CI harness exist. Protocol, network, store, and voice session code
+arrive in later chunks.
 
 ## Goals
 
@@ -211,11 +212,13 @@ null or WebRTC engine according to the build feature. C03 adds
 `tests/widgets/baselines/<platform>/`, and `scripts/perf.sh` with the hidden
 `--startup-probe`. Later chunks add targets to the same CTest run.
 
-## Implemented at C03
+## Implemented at C04
 
 ```text
 src/core/build_info.*          client, Qt, and protocol versions
+src/core/identity/*            Ed25519, BIP39, keychain, vault, manager
 src/core/voice/*               VoiceEngine boundary, null engine, WebRTC engine
+src/model/identity_service.h   UI-facing identity contract
 src/model/shell_state.h        UI-facing connection and shell value types
 src/app/config.*               TOML + HUGINN_* overrides with validation
 src/app/logging.*              stderr handler and secret redaction
@@ -224,17 +227,18 @@ src/app/paths.*                platform config and data paths, 0700 data dir
 src/app/main.cpp               argument handling, theme, startup, wiring
 src/ui/theme.*                 light/dark tokens, palette, style sheet, font
 src/ui/main_window.*           themed shell: menus, tree, tabs, chat, voice
-tests/unit/*                   five Qt Test targets
-tests/widgets/*                offscreen widget test and screenshot baselines
+src/ui/dialogs/*               onboarding and identity dialogs
+tests/unit/*                   identity, vault, config, logging, crash, voice
+tests/widgets/*                shell and onboarding tests, screenshot baselines
 ports/pffft/*                  pffft overlay pinned to the WebRTC Chromium copy
 scripts/*                      bootstrap, spec sync, docs/header/layer checks
 scripts/perf.sh                startup probe measurement
 .github/workflows/ci.yml       check, docs, contract, and voice-spike jobs
 ```
 
-The shell renders plain snapshots. The network, protocol, store, session,
-identity, and voice session code are not present yet. `HUGINN_VOICE=ON` proves
-the media stack; C10 builds the session.
+The shell renders plain snapshots and the identity is local. The network,
+protocol, store, session, and voice session code are not present yet.
+`HUGINN_VOICE=ON` proves the media stack; C10 builds the session.
 
 ## Cross-repo contracts
 

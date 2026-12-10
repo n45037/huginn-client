@@ -55,13 +55,14 @@ is present.
 | toml++ | 3.5.1 | MIT | Configuration |
 | yaml-cpp | 0.9.0 | MIT | Fixture manifests in tests |
 | Lucide icons | vendored subset | ISC | Interface icons (SVG subset) |
-| qtkeychain | planned, pinned tag | BSD-3-Clause | OS keychain integration |
+| qtkeychain | 0.18.0 | BSD-3-Clause | OS keychain integration |
 | libwebrtc | 2026-03-17#1 (vcpkg port) | BSD-3-Clause with patent grant | Voice media engine |
 | libopus | 1.6.1, through libwebrtc | BSD-3-Clause | Opus codec |
 | Abseil | through libwebrtc | Apache-2.0 | libwebrtc dependency |
 | libsrtp | through libwebrtc | BSD-3-Clause | libwebrtc dependency |
 | libvpx | through libwebrtc | BSD-3-Clause | libwebrtc dependency; video is out of scope for 0.1.0 |
 | pffft | Chromium third_party `7048751`, through libwebrtc | FFTPACK BSD-like | FFT for audio processing |
+| BIP39 English wordlist | vendored, 2048 words | MIT | Recovery phrase encoding |
 | libyuv | through libwebrtc | BSD-3-Clause | libwebrtc dependency; video is out of scope for 0.1.0 |
 | AOM | through libwebrtc | BSD-3-Clause with patent grant | libwebrtc dependency; video is out of scope for 0.1.0 |
 | jsoncpp | through libwebrtc | MIT | libwebrtc dependency |

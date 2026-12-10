@@ -1,7 +1,7 @@
 # Security
 
-Status: bootstrap. The rules below are binding for this client and for
-third-party clients. Implementation starts in C01.
+Status: C04 implements the identity and secure stores. The rules below are
+binding for this client and for third-party clients.
 
 ## Trust boundaries
 
@@ -34,10 +34,11 @@ follow an unvalidated URL.
   - macOS Keychain
   - Windows Credential Manager
   - Linux Secret Service
-- Fallback: one encrypted vault file with Argon2id key derivation and
-  XChaCha20-Poly1305 authenticated encryption. The header is authenticated as
-  associated data, every write uses a fresh nonce, and files are replaced
-  atomically with owner-only permissions.
+- Fallback: one encrypted vault file with Argon2id key derivation
+  (`OPSLIMIT_INTERACTIVE`, `MEMLIMIT_INTERACTIVE`, `ALG_ARGON2ID13`) and
+  XChaCha20-Poly1305 authenticated encryption. The header and salt are
+  authenticated as associated data, every write uses a fresh nonce, and files
+  are replaced atomically with owner-only permissions.
 - The keychain is the default. A setting selects the encrypted fallback
   deliberately.
 - Never log, print, commit, or transmit a private key, seed, or recovery

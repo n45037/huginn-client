@@ -1,21 +1,21 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C03 Design system and static shell)
+Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C03 Design system and static
-  shell: light/dark themes, the themed TeamSpeak-style shell, offscreen widget
-  tests with macOS screenshot baselines, and the startup probe with `make perf`.
-- **Current chunk:** C03 — Design system and static shell. **Status: complete.**
-- **Next chunk:** C04 — Identity and onboarding.
-- **Exact next task:** materialize `plans/04-identity.md` from the chunk index in
-  `docs/PLAN.md`, then C04 Task 1.
+- **Last session:** 2026-12-10 — completed C04 Identity and onboarding:
+  Ed25519 + BIP39 identity, qtkeychain and Argon2id vault storage, onboarding
+  and identity dialogs, and the identity tests.
+- **Current chunk:** C04 — Identity and onboarding. **Status: complete.**
+- **Next chunk:** C05 — Discovery, authentication, directory, Connect dialog.
+- **Exact next task:** materialize `plans/05-connect.md` from the chunk index in
+  `docs/PLAN.md`, then C05 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (31 source files), layers, and clang-format pass.
-  - `make test`: 6 of 6 Qt Test targets pass, including the offscreen widget
-    test.
-  - `make docs-check`: 20 Markdown files, 75 links, 21 guide sections, protocol
+  - `make test`: 11 of 11 Qt Test targets pass, including the identity, vault,
+    onboarding, and widget tests.
+  - `make docs-check`: 21 Markdown files, 76 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
@@ -81,6 +81,18 @@ Updated: 2026-12-10 by OpenCode (C03 Design system and static shell)
   Connect/Bookmarks/nest/mute/deafen/Settings toolbar, the tree and chat split,
   tabs, composer, voice strip, and the status bar. Disconnected controls are
   disabled with explanations.
+- **Identity:** `src/core/identity/*` generates a 32-byte seed, derives an
+  Ed25519 key pair with libsodium, encodes and validates a 24-word BIP39
+  phrase, signs arbitrary bytes, and zeroizes secrets. The public key is raw
+  32-byte base64url without padding.
+- **Secure storage:** qtkeychain 0.18.0 is the default store. The encrypted
+  vault uses Argon2id (interactive), XChaCha20-Poly1305, a fresh nonce per
+  write, an authenticated magic header and salt, atomic replacement, and 0600
+  permissions. `HUGINN_KEY_STORE=file` selects the vault.
+- **Onboarding:** first run offers create or restore. Create shows the phrase
+  once, requires a written-down confirmation and words 5, 13, and 21, then
+  persists. Restore validates the phrase before saving. Cancel exits without
+  writing. Tools/Identity shows only the public key.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -147,7 +159,12 @@ Updated: 2026-12-10 by OpenCode (C03 Design system and static shell)
   `libasound2-dev`, `libpulse-dev`, and `libltdl-dev`; macOS needs `nasm`;
   Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
   before the workflow installed `libltdl-dev`.
-- **No protocol, network, store, identity, or session code.** C04–C09.
+- **No protocol, network, store, or session code.** C05–C09. Tokens are not
+  stored yet; C05 adds them to the secure store bound to the key and origin.
+- **The vault is not unlockable without its passphrase.** There is no reset; the
+  recovery phrase is the only backup.
+- **Keychain sync and reset policy are not implemented.** Losing the keychain
+  entry while the vault has none means onboarding again; C12 adds reset.
 - **Linux and Windows screenshot baselines are missing.** The widget test skips
   the comparison there; run it with `HUGINN_UPDATE_BASELINES=1` on those
   platforms and commit the images.
@@ -230,6 +247,19 @@ Updated: 2026-12-10 by OpenCode (C03 Design system and static shell)
   `PATH`; the workflow sets up MSVC and passes `-DCMAKE_CXX_COMPILER=cl`.
   The test step prepends `$QTDIR/bin` to `PATH`; without it a missing Qt DLL
   opens a modal dialog and hangs CTest.
+- **qtkeychain is built by FetchContent, not vcpkg.** The pinned tag is
+  `0.18.0`; the first configure clones it from GitHub. Linux needs
+  `libsecret-1-dev` (and pkg-config) or the CMake configure fails. The vcpkg
+  `qtkeychain` port is Qt 5 and must not be used.
+- **The identity is loaded synchronously before the window.** qtkeychain uses a
+  nested event loop. A keychain that never answers blocks startup; C06 may add
+  a splash or move it. Do not call it from a paint or audio callback.
+- **The BIP39 wordlist is a vendored data file.** `bip39_english.inc` keeps the
+  upstream MIT notice and does not carry the AGPL header; this is the only
+  source-tree exception and is recorded here and in the notices.
+- **The vault passphrase prompt is an input dialog.** An empty or cancelled
+  passphrase aborts the unlock; the app then treats the identity as missing and
+  shows onboarding. There is no passphrase retry loop yet.
 - **Screenshot baselines are per platform.** `tests/widgets/baselines/<platform>/`
   is selected at compile time. A missing directory makes the screenshot cases
   skip; it is not a failure. Regenerate with
@@ -322,13 +352,13 @@ ctest --test-dir build/voice --output-on-failure
 | Logging | stderr with redaction; WebRTC logs at warning until C10 |
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
 | Voice | interface + null engine + libwebrtc engine behind `HUGINN_VOICE` |
-| UI | themed static shell, both themes, six connection states |
+| UI | themed static shell, onboarding, identity dialog |
 | Performance | startup probe; 311 ms Debug offscreen baseline |
-| Tests | 5 unit + 1 widget target, CTest, offscreen; voice test covers both engines |
+| Tests | 9 unit + 2 widget targets, CTest, offscreen; voice and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C03 complete |
-| Next | C04 |
+| Current chunk | C04 complete |
+| Next | C05 |
 
 ## Chunk status
 
@@ -338,7 +368,7 @@ ctest --test-dir build/voice --output-on-failure
 | C01 Foundation | complete | C01 commit |
 | C02 Voice stack spike | complete | C02 commit |
 | C03 Design system and static shell | complete | C03 commit |
-| C04 Identity and onboarding | not started | — |
+| C04 Identity and onboarding | complete | C04 commit |
 | C05 Discovery, authentication, directory, Connect dialog | not started | — |
 | C06 Gateway client and connection state | not started | — |
 | C07 Local store and session controller | not started | — |
@@ -351,6 +381,22 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C04 Identity and onboarding
+- Added `src/core/identity/mnemonic.*` and `identity.*`: libsodium Ed25519,
+  BIP39 24-word encode/decode with the official 256-bit vectors, base64url
+  public keys, detached signatures, and zeroization.
+- Vendored the BIP39 English wordlist as `bip39_english.inc` with its upstream
+  MIT notice.
+- Added the qtkeychain 0.18.0 store through `FetchContent` and the Argon2id +
+  XChaCha20-Poly1305 vault with atomic 0600 writes. ADR 0006 records it.
+- Added `src/model/identity_service.h`, the core `IdentityManager`, the
+  onboarding dialog (create, phrase, confirm 5/13/21, restore, done), and the
+  identity dialog; wired startup and Tools/Identity.
+- Added `test_identity`, `test_secure_store`, `test_identity_manager`, and
+  `test_onboarding`. `make check` is green with 11 tests; a fresh offscreen
+  start shows onboarding without a crash.
+- Added `libsecret-1-dev` to the Linux CI images for qtkeychain.
 
 ### 2026-12-10 — C03 Design system and static shell
 - Added `src/ui/theme.*`: light and dark tokens, a full `QPalette`, a small

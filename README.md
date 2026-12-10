@@ -10,13 +10,14 @@ implements that contract; it does not define it.
 
 ## Status
 
-C01–C03 are complete against protocol `1.0.0-rc.2`. The repository builds a
-C++20/Qt 6.12 application with the themed TeamSpeak-style shell, `--version` and
-`--help`, TOML configuration with environment overrides, stderr logging with
-secret redaction, a crash log, six Qt Test targets, offscreen screenshot
-baselines, a startup probe, and CI on macOS, Linux, and Windows.
+C01–C04 are complete against protocol `1.0.0-rc.2`. The repository builds a
+C++20/Qt 6.12 application with the themed TeamSpeak-style shell, a portable
+Ed25519 identity with a 24-word recovery phrase and keychain or vault storage,
+`--version` and `--help`, TOML configuration with environment overrides, stderr
+logging with secret redaction, a crash log, eleven Qt Test targets, offscreen
+screenshot baselines, a startup probe, and CI on macOS, Linux, and Windows.
 `HUGINN_VOICE=ON` adds the pinned libwebrtc engine; the default build stays
-light with the null engine. ADR 0001, ADR 0002, and ADR 0003 record the
+light with the null engine. First run creates or restores the identity. ADR 0001, ADR 0002, and ADR 0003 record the
 toolkit, voice, and build decisions.
 
 The protocol, network, store, identity, chat, and voice session code follow in
@@ -53,6 +54,8 @@ once, camera video, screen sharing, direct messages, mobile, and web.
   port, and on Linux the ALSA and PulseAudio development headers
   (`libasound2-dev`, `libpulse-dev`). The first build compiles libwebrtc and is
   slow; later builds use the vcpkg binary cache.
+- On Linux, qtkeychain needs `libsecret-1-dev`; macOS uses the Security
+  framework and Windows uses Credential Manager.
 
 Run `./scripts/bootstrap.sh` once to install Qt and vcpkg into known locations
 (`~/.huginn/qt` and `external/vcpkg`). The Makefile and presets assume that
