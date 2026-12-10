@@ -32,11 +32,24 @@ Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
   - `libwebrtc.a`: 15 MB release, 449 MB debug. Installed debug+release manifest
     tree: 640 MB.
   - `huginn-client` with voice: 76 MB debug; 23 MB release, 19 MB stripped.
-- **CI:** C01 is green on all three platforms for commit `01b70c6` (run
+- **CI:** C01 was green for commit `01b70c6` (run
   [48610762991](https://github.com/n45037/huginn-client/actions/runs/48610762991)).
-  The new `voice-spike` job is manual (`workflow_dispatch`) and has not run yet.
-  Linux and Windows voice numbers are recorded by that job. The normal `check`
-  job now installs `nasm`; this needs one hosted run to confirm no regression.
+  The C02 push run
+  [48622140883](https://github.com/n45037/huginn-client/actions/runs/48622140883)
+  is green on macOS, Linux, and Windows with the new `nasm` install and the five
+  tests.
+- **Voice-spike CI is not green yet.** The manual `voice-spike` job
+  (`workflow_dispatch`) needs its first successful hosted run:
+  - The first dispatch was cancelled by a concurrent push because the old
+    concurrency group ignored the event type. The group is now
+    `ci-<ref>-<event>` so manual runs survive pushes.
+  - The second dispatch (run
+    [48622244104](https://github.com/n45037/huginn-client/actions/runs/48622244104))
+    failed the Linux configure: `libxcrypt` needs `ltdl` headers. The workflow
+    now installs `libltdl-dev`.
+  - A follow-up dispatch after `a85d06a` is the run to watch. Its numbers go
+    into ADR 0002 and this file. Until it passes, treat Linux and Windows voice
+    builds as unverified.
 - **Git:** C02 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 
@@ -102,8 +115,10 @@ Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
   global WebRTC logger. C10 must route WebRTC logs through the client sink with
   redaction instead of changing the global level.
 - **Linux and Windows voice builds are unverified.** The manual `voice-spike`
-  workflow needs its first run. Linux audio backends need `libasound2-dev` and
-  `libpulse-dev`; all platforms need `nasm`.
+  workflow needs its first successful run. Linux needs `nasm`,
+  `libasound2-dev`, `libpulse-dev`, and `libltdl-dev`; macOS needs `nasm`;
+  Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
+  before the workflow installed `libltdl-dev`.
 - **No protocol, network, store, identity, or session code.** C04–C09.
 - **No widget tests or screenshot baselines.** C03.
 - **No live suite.** `make live-test` fails by design until C05.
@@ -302,8 +317,13 @@ ctest --test-dir build/voice --output-on-failure
   signaling/worker threads, and quiet-by-default WebRTC logging.
 - Added `test_voice_engine` for both engine builds; it passes headless and
   creates/tears down the Core Audio device.
-- Added a manual three-platform `voice-spike` CI job with binary caching and
-  size/time summaries. Not yet run on the hosted runners.
+- Added a manual three-platform `voice-spike` CI job with binary caching,
+  cold and warm time summaries, and size output.
+- CI iteration: scoped the concurrency group by event type after a push
+  cancelled the first dispatch, and installed `libltdl-dev` after the first
+  Linux configure failed in `libxcrypt`. The C02 push checks are green on all
+  three platforms; the first successful manual voice-spike run is still
+  pending.
 - Wrote ADR 0002 and updated PLAN, architecture, README, CHANGELOG,
   THIRD_PARTY_NOTICES, and this hand-off.
 - Verified `make check`, `make voice-check`, `make docs-check`, both
