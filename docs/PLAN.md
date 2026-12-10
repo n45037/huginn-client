@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C07 complete; C08 not started
+Status: C01–C08 complete; C09 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -346,7 +346,7 @@ map.
 | C05 Discovery, authentication, directory, Connect dialog | complete | `plans/05-connect.md` |
 | C06 Gateway client and connection state | complete | `plans/06-gateway.md` |
 | C07 Local store and session controller | complete | `plans/07-store-session.md` |
-| C08 Channel tree and community state | not started | `plans/08-tree.md` |
+| C08 Channel tree and community state | complete | `plans/08-tree.md` |
 | C09 Chat view and composer | not started | `plans/09-chat.md` |
 | C10 Voice engine | not started | `plans/10-voice-engine.md` |
 | C11 Voice user experience | not started | `plans/11-voice-ux.md` |
@@ -401,6 +401,7 @@ New ADRs live in `docs/adr/`:
 - 0008 — Unsigned builds and manual updates (C13).
 - 0009 — Taking over `CLIENT_GUIDE.md` (C14).
 - 0010 — Session-thread move deferred to C08 (accepted, C07).
+- 0011 — Session-thread move lands with ClientService in C09 (accepted, C08).
 
 ## 18. Current state
 
@@ -428,8 +429,11 @@ New ADRs live in `docs/adr/`:
 - C06 is complete: the gateway v1 handshake, heartbeat acknowledgements,
   sequenced dispatch with a gap-safe reconnect, resume, backoff, and the shell
   connection state. ADR 0004 is accepted.
-- C07 is complete: the SQLite cache, crash-safe outbox, session controller
-  that persists before acknowledging and clears on resync, and the fake
-  gateway/HTTP session test. ADR 0005 is accepted. `make check` is green with
-  17 tests. Next: C08.
+- C07 is complete: the SQLite cache, crash-safe outbox, session controller that
+  persists before acknowledging and clears on resync. ADR 0005 is accepted.
+- C08 is complete: paged community sync, the channel tree model and two-line
+  delegate, cached rooms/channels/members/roles, and live room/channel events.
+  ADR 0011 is accepted.
+- `make check` is green locally on macOS arm64 with 19 tests. Next: C09.
+
 

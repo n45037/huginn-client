@@ -1,12 +1,12 @@
 # Architecture
 
-Status: C01–C07 complete. The build, the themed shell, the portable identity
+Status: C01–C08 complete. The build, the themed shell, the portable identity
 with keychain and vault storage, discovery and authentication, the flock
 directory, the Connect dialog, the gateway client with resume and backoff, the
-SQLite cache and outbox, the session controller, configuration, logging, crash
-handling, the voice engine boundary with a real libwebrtc backend, and the test
-and CI harness exist. The channel tree, chat, voice, and UI models arrive in
-C08–C12.
+SQLite cache and outbox, the session controller, the community sync and
+channel tree, configuration, logging, crash handling, the voice engine boundary
+with a real libwebrtc backend, and the test and CI harness exist. Chat, voice,
+and settings arrive in C09–C12.
 
 ## Goals
 
@@ -214,14 +214,16 @@ null or WebRTC engine according to the build feature. C03 adds
 `tests/widgets/baselines/<platform>/`, and `scripts/perf.sh` with the hidden
 `--startup-probe`. Later chunks add targets to the same CTest run.
 
-## Implemented at C07
+## Implemented at C08
 
 ```text
-src/core/api/*                 HTTP, discovery, auth, flock, connect service
+src/core/api/*                 HTTP, discovery, auth, flock, nest API, connect
 src/core/build_info.*          client, Qt, and protocol versions
 src/core/gateway/*             v1 handshake, heartbeat, dispatch, resume, backoff
 src/core/session/*             cache-backed session controller and outbox
 src/core/store/*               SQLite schema, migrations, cache queries
+src/model/community_state.h    UI-facing community snapshot
+src/model/channel_tree_model.* rooms → channels, unread, mention, kind
 src/core/identity/*            Ed25519, BIP39, keychain, vault, manager
 src/core/voice/*               VoiceEngine boundary, null engine, WebRTC engine
 src/model/connection_service.h UI-facing connect contract
@@ -235,8 +237,9 @@ src/app/main.cpp               argument handling, theme, startup, wiring
 src/ui/theme.*                 light/dark tokens, palette, style sheet, font
 src/ui/main_window.*           themed shell: menus, tree, tabs, chat, voice
 src/ui/dialogs/*               onboarding, identity, and connect dialogs
+src/ui/tree/*                  channel tree delegate
 tests/unit/*                   identity, vault, config, logging, crash, voice
-tests/integration/*            fake HTTP nest/flock, WebSocket gateway, session
+tests/integration/*            fake HTTP nest/flock, WebSocket gateway, nest API, session
 tests/widgets/*                shell, onboarding, connect dialog, baselines
 ports/pffft/*                  pffft overlay pinned to the WebRTC Chromium copy
 scripts/*                      bootstrap, spec sync, docs/header/layer checks
@@ -244,12 +247,13 @@ scripts/perf.sh                startup probe measurement
 .github/workflows/ci.yml       check, docs, contract, and voice-spike jobs
 ```
 
-The shell renders plain snapshots, the identity is local, the Connect dialog
-performs discovery and authentication asynchronously, the gateway keeps a live
-connection with resume and backoff, and the session controller persists
-messages before acknowledging them. Channel/chat models and voice session code
-are not present yet. `HUGINN_VOICE=ON` proves the media stack; C10 builds the
-session. The session thread move is recorded in ADR 0010 and happens in C08.
+The shell renders the live community tree from `ChannelTreeModel`; the
+identity is local, the Connect dialog performs discovery and authentication
+asynchronously, the gateway keeps a live connection with resume and backoff,
+and the session controller persists messages before acknowledging them. Chat
+and voice session code are not present yet. `HUGINN_VOICE=ON` proves the media
+stack; C10 builds the session. The session thread move is recorded in ADR 0011
+and happens with the ClientService intent layer in C09.
 
 ## Cross-repo contracts
 

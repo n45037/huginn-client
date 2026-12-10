@@ -1,23 +1,22 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C07 Local store and session controller)
+Updated: 2026-12-10 by OpenCode (C08 Channel tree and community state)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C07: the SQLite cache and schema,
-  the crash-safe outbox, the session controller that persists before
-  acknowledging and clears on resync, and the session tests.
-- **Current chunk:** C07 — Local store and session controller. **Status:
-  complete.**
-- **Next chunk:** C08 — Channel tree and community state.
-- **Exact next task:** materialize `plans/08-tree.md` from the chunk index in
-  `docs/PLAN.md`, then start C08 Task 1.
+- **Last session:** 2026-12-10 — completed C08: paged community REST sync, the
+  channel tree model and two-line delegate, cached community state, and live
+  room/channel events.
+- **Current chunk:** C08 — Channel tree and community state. **Status: complete.**
+- **Next chunk:** C09 — Chat view and composer.
+- **Exact next task:** materialize `plans/09-chat.md` from the chunk index in
+  `docs/PLAN.md`, then start C09 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers (82 source files), layers, and clang-format pass.
-  - `make test`: 17 of 17 Qt Test targets pass, including store, session,
-    gateway, discovery, auth, flock, identity, vault, onboarding, connect
-    dialog, and widget tests.
-  - `make docs-check`: 28 Markdown files, 80 links, 21 guide sections, protocol
+  - `make lint`: headers (91 source files), layers, and clang-format pass.
+  - `make test`: 19 of 19 Qt Test targets pass, including the tree model,
+    nest API, store, session, gateway, discovery, auth, flock, identity, vault,
+    onboarding, connect dialog, and widget tests.
+  - `make docs-check`: 30 Markdown files, 82 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
@@ -132,6 +131,13 @@ Updated: 2026-12-10 by OpenCode (C07 Local store and session controller)
   `ack_seq` advances, stores the nest sequence, clears derived data and emits
   `resyncRequired` when a resume is rejected, and flushes the outbox with
   stable nonces when online.
+- **Community:** `src/core/api/nest_api.*` fetches rooms, channels, members, and
+  roles with cursor paging. The session controller caches them, loads the cache
+  before the socket, and applies `room.*` and `channel.*` events in memory and
+  in SQLite.
+- **Tree:** `src/model/channel_tree_model.*` builds rooms → channels in position
+  order with unread, mention, topic, and kind roles; `src/ui/tree` draws the
+  two-line rows. The shell uses a `QTreeView`, not a `QTreeWidget`.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -198,11 +204,12 @@ Updated: 2026-12-10 by OpenCode (C07 Local store and session controller)
   `libasound2-dev` and `libltdl-dev`; macOS needs `nasm`;
   Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
   before the workflow installed `libltdl-dev`.
-- **No UI models or chat/tree.** The cache and session controller persist
-  events, but the shell is not hydrated from them and the channel tree/chat
-  views arrive in C08–C09. `resyncRequired` has no UI consumer yet.
+- **No chat view or composer logic.** C09. The tree is live, but selecting a
+  channel does not open a tab or load messages yet.
+- **No member/role UI.** The data is fetched and cached; the member list and
+  role colors arrive with the chat/profile work.
 - **No voice session.** C10–C11.
-- **The session thread move is deferred to C08.** ADR 0010 records it; until
+- **The session thread move is deferred to C09.** ADR 0011 records it; until
   then the controller lives on the GUI thread but makes only async/quick calls.
 - **Reconnect state is in memory only.** Resume tokens and the last sequence
   are lost on restart, so a restart always starts a fresh gateway session.
@@ -303,6 +310,15 @@ Updated: 2026-12-10 by OpenCode (C07 Local store and session controller)
 - **The identity is loaded synchronously before the window.** qtkeychain uses a
   nested event loop. A keychain that never answers blocks startup; C06 may add
   a splash or move it. Do not call it from a paint or audio callback.
+- **The channel tree is model-driven.** `MainWindow::setCommunity` sets the
+  `ChannelTreeModel` and expands it; do not reintroduce `QTreeWidgetItem`
+  rendering. The screenshot baselines changed with the delegate.
+- **Community sync follows cursors with a 20-page guard.** Rooms/channels/
+  members/roles each page at 100. Hidden channels are omitted by the nest; do
+  not synthesize them.
+- **Room/channel events are applied in memory and SQLite.** A `resyncRequired`
+  clears the community and refetches; member/role events are fetched by the next
+  sync but not applied individually yet.
 - **SQLite binds a null QString/QByteArray as NULL.** `nests.features_json` and
   `messages.edited_at` are nullable for this reason; do not make them NOT NULL
   without binding an explicit empty value. `features_json` normally carries
@@ -440,8 +456,8 @@ ctest --test-dir build/voice --output-on-failure
 | Tests | 9 unit + 2 widget targets, CTest, offscreen; voice and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C07 complete |
-| Next | C08 |
+| Current chunk | C08 complete |
+| Next | C09 |
 
 ## Chunk status
 
@@ -455,7 +471,7 @@ ctest --test-dir build/voice --output-on-failure
 | C05 Discovery, authentication, directory, Connect dialog | complete | C05 commit |
 | C06 Gateway client and connection state | complete | C06 commit |
 | C07 Local store and session controller | complete | C07 commit |
-| C08 Channel tree and community state | not started | — |
+| C08 Channel tree and community state | complete | C08 commit |
 | C09 Chat view and composer | not started | — |
 | C10 Voice engine | not started | — |
 | C11 Voice user experience | not started | — |
@@ -464,6 +480,17 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C08 Channel tree and community state
+- Added `src/core/api/nest_api.*` with cursor-paged rooms, channels, members,
+  and roles; `test_nest_api` covers paging and errors.
+- Added `src/model/community_state.h`, cached room/channel/member/role rows, and
+  session-controller hydration plus room/channel event application.
+- Added `src/model/channel_tree_model.*` and `src/ui/tree/channel_tree_delegate.*`;
+  the shell now uses a model-driven `QTreeView` with a two-line delegate and
+  unread/mention rendering. Baselines regenerated.
+- Added `test_channel_tree_model`; `make check` is green with 19 tests.
+- Added ADR 0011 (session thread lands with the C09 ClientService).
 
 ### 2026-12-10 — C07 Local store and session controller
 - Added `src/core/store/database.*` with schema version 1, WAL, foreign keys,
