@@ -47,6 +47,10 @@ QUrl endpoint(const QUrl& base, const QString& path) {
 SessionController::SessionController(QString dataDir, QObject* parent)
     : QObject(parent), dataDir_(std::move(dataDir)), nestApi_(http_),
       outboxTimer_(new QTimer(this)) {
+    qRegisterMetaType<model::ConnectionState>("huginn::model::ConnectionState");
+    qRegisterMetaType<model::CommunityState>("huginn::model::CommunityState");
+    qRegisterMetaType<model::ChatMessage>("huginn::model::ChatMessage");
+    qRegisterMetaType<QVector<model::ChatMessage>>("QVector<huginn::model::ChatMessage>");
     outboxTimer_->setSingleShot(true);
     connect(outboxTimer_, &QTimer::timeout, this, &SessionController::flushOutbox);
 
@@ -128,6 +132,12 @@ void SessionController::start(const api::NestDiscovery& discovery, const api::Au
     gateway_.start(discovery_, tokens_);
 }
 
+void SessionController::relocateTo(QThread* thread) {
+    gateway_.moveToThread(thread);
+    http_.moveToThread(thread);
+    QObject::moveToThread(thread);
+}
+
 void SessionController::stop() {
     if (!started_ && !database_.isOpen()) {
         return;
@@ -160,6 +170,10 @@ void SessionController::persistDispatch(qint64 sequence, const QString& event,
             database_.updateNestSequence(nestUrl_, sequence);
             gateway_.acknowledge(sequence);
             emit messageCached(sequence, message.channelId, message.messageId);
+            const auto chat = model::ChatModel::fromJson(message.canonicalJson);
+            if (!chat.id.isEmpty()) {
+                emit messageAppended(chat);
+            }
             return;
         }
     } else if (event == QStringLiteral("room.create") || event == QStringLiteral("room.update")) {
@@ -226,6 +240,85 @@ QString SessionController::enqueueMessage(const QString& channelId, const QStrin
     }
     flushOutbox();
     return nonce;
+}
+
+void SessionController::loadChannel(const QString& channelId) {
+    if (channelId.isEmpty()) {
+        return;
+    }
+    QVector<model::ChatMessage> cached;
+    if (database_.isOpen()) {
+        for (const auto& record : database_.messages(channelId, 100)) {
+            const auto message = model::ChatModel::fromJson(record.canonicalJson);
+            if (!message.id.isEmpty()) {
+                cached.append(message);
+            }
+        }
+        emit draftLoaded(channelId, database_.draft(channelId));
+    }
+    emit messagesLoaded(channelId, cached);
+
+    if (gateway_.state() != model::ConnectionState::Online) {
+        return;
+    }
+    nestApi_.fetchMessages(
+        discovery_.apiBaseUrl, tokens_.accessToken, channelId, 50,
+        [this, channelId](QVector<api::ApiMessage> messages, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty()
+                                       ? QStringLiteral("The messages could not be loaded.")
+                                       : error.message);
+                return;
+            }
+            QVector<model::ChatMessage> result;
+            result.reserve(messages.size());
+            for (const auto& message : messages) {
+                store::MessageRecord record;
+                record.channelId = message.channelId;
+                record.messageId = message.id;
+                record.authorId = message.authorId;
+                record.createdAt = message.createdAt;
+                record.editedAt = message.editedAt;
+                QJsonObject author;
+                author[QStringLiteral("id")] = message.authorId;
+                author[QStringLiteral("display_name")] = message.authorName;
+                QJsonObject object;
+                object[QStringLiteral("id")] = message.id;
+                object[QStringLiteral("channel_id")] = message.channelId;
+                object[QStringLiteral("author")] = author;
+                object[QStringLiteral("content")] = message.content;
+                object[QStringLiteral("created_at")] = message.createdAt;
+                object[QStringLiteral("edited_at")] =
+                    message.editedAt.isEmpty() ? QJsonValue::Null : QJsonValue(message.editedAt);
+                record.canonicalJson = QJsonDocument(object).toJson(QJsonDocument::Compact);
+                if (database_.isOpen()) {
+                    database_.saveMessage(record);
+                }
+                const auto chat = model::ChatModel::fromJson(record.canonicalJson);
+                if (!chat.id.isEmpty()) {
+                    result.append(chat);
+                }
+            }
+            emit messagesLoaded(channelId, result);
+        });
+}
+
+void SessionController::sendMessage(const QString& channelId, const QString& content) {
+    QString error;
+    if (enqueueMessage(channelId, content, &error).isEmpty() && !error.isEmpty()) {
+        emit errorOccurred(error);
+    }
+}
+
+void SessionController::saveDraft(const QString& channelId, const QString& text) {
+    if (!database_.isOpen() || channelId.isEmpty()) {
+        return;
+    }
+    QString error;
+    database_.saveDraft(channelId, text, &error);
+    if (!error.isEmpty()) {
+        emit errorOccurred(error);
+    }
 }
 
 void SessionController::flushOutbox() {

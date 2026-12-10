@@ -22,6 +22,8 @@
 
 #include <QUrlQuery>
 
+#include <algorithm>
+
 #include <memory>
 #include <utility>
 
@@ -104,6 +106,56 @@ void fetchAll(HttpClient& client, const QUrl& base, const QString& path, const Q
 } // namespace
 
 NestApi::NestApi(HttpClient& client) : client_(client) {}
+
+void NestApi::fetchMessages(const QUrl& apiBaseUrl, const QString& accessToken,
+                            const QString& channelId, int limit,
+                            std::function<void(QVector<ApiMessage>, ApiError)> callback) {
+    QUrl url = apiBaseUrl;
+    QString path = url.path();
+    while (path.endsWith(QLatin1Char('/'))) {
+        path.chop(1);
+    }
+    url.setPath(path + QStringLiteral("/channels/") + channelId + QStringLiteral("/messages"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("limit"), QString::number(std::clamp(limit, 1, 100)));
+    url.setQuery(query);
+
+    client_.get(
+        url, accessToken.toUtf8(), [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                const auto document = nlohmann::json::parse(response.body.constData());
+                QVector<ApiMessage> messages;
+                for (const auto& item : document.at("items")) {
+                    ApiMessage message;
+                    message.id = QString::fromStdString(item.at("id").get<std::string>());
+                    message.channelId =
+                        QString::fromStdString(item.at("channel_id").get<std::string>());
+                    const auto& author = item.at("author");
+                    message.authorId = QString::fromStdString(author.at("id").get<std::string>());
+                    message.authorName =
+                        QString::fromStdString(author.at("display_name").get<std::string>());
+                    message.content = QString::fromStdString(item.at("content").get<std::string>());
+                    message.createdAt =
+                        QString::fromStdString(item.at("created_at").get<std::string>());
+                    if (item.contains("edited_at") && item["edited_at"].is_string()) {
+                        message.editedAt =
+                            QString::fromStdString(item["edited_at"].get<std::string>());
+                    }
+                    messages.append(std::move(message));
+                }
+                callback(std::move(messages), ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable message list.");
+                callback({}, std::move(error));
+            }
+        });
+}
 
 void NestApi::fetchCommunity(const QUrl& apiBaseUrl, const QString& accessToken,
                              std::function<void(ApiCommunity, ApiError)> callback) {

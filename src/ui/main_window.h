@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "model/chat_model.h"
 #include "model/community_state.h"
 #include "model/shell_state.h"
 
@@ -23,6 +24,7 @@
 #include <QString>
 
 class QLabel;
+class QListView;
 class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
@@ -49,10 +51,20 @@ public:
     /// data; the view never fetches it.
     void setCommunity(const huginn::model::CommunityState& community);
 
+    /// Selects a text channel and prepares the composer. The app loads the
+    /// history and draft and calls the setters below.
+    void openChannel(const QString& channelId, const QString& title);
+    void setMessages(QVector<huginn::model::ChatMessage> messages);
+    void appendMessage(const huginn::model::ChatMessage& message);
+    void setDraft(const QString& text);
+
 signals:
     void connectRequested();
     void identityRequested();
     void settingsRequested();
+    void channelSelected(const QString& channelId);
+    void messageSubmitted(const QString& channelId, const QString& text);
+    void draftChanged(const QString& channelId, const QString& text);
 
 private:
     void buildMenus();
@@ -64,7 +76,6 @@ private:
     QWidget* buildVoiceStrip();
     void buildStatusBar();
 
-    void renderMessages(const huginn::model::ShellState& state);
     void renderStatus(const huginn::model::ShellState& state);
     void renderVoiceStrip(const huginn::model::ShellState& state);
 
@@ -81,7 +92,8 @@ private:
     QWidget* channelTab_ = nullptr;
     QLabel* welcomeTitle_ = nullptr;
     QLabel* welcomeText_ = nullptr;
-    QTextBrowser* chatView_ = nullptr;
+    QListView* chatView_ = nullptr;
+    huginn::model::ChatModel* chatModel_ = nullptr;
     QLabel* typingLine_ = nullptr;
     QPlainTextEdit* composer_ = nullptr;
     QPushButton* sendButton_ = nullptr;
@@ -96,4 +108,13 @@ private:
     QLabel* latencyLabel_ = nullptr;
     QLabel* versionLabel_ = nullptr;
     QLabel* nestBadge_ = nullptr;
+    QString currentChannelId_;
+    huginn::model::ConnectionState state_ = huginn::model::ConnectionState::Disconnected;
+    bool suppressDraftSignal_ = false;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void submitComposer();
 };

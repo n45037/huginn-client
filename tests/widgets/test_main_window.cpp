@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "model/channel_tree_model.h"
+#include "model/chat_model.h"
 #include "model/community_state.h"
 #include "model/shell_state.h"
 #include "ui/main_window.h"
@@ -25,8 +26,10 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QLabel>
+#include <QListView>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QTabWidget>
 #include <QTest>
 #include <QTextBrowser>
@@ -123,6 +126,26 @@ huginn::model::CommunityState communityForTest() {
     return community;
 }
 
+QVector<huginn::model::ChatMessage> messagesForTest() {
+    huginn::model::ChatMessage first;
+    first.id = QStringLiteral("msg_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    first.channelId = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    first.authorId = QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    first.authorName = QStringLiteral("Ada");
+    first.content = QStringLiteral("Welcome to the test nest.");
+    first.createdAt = QStringLiteral("2026-12-10T12:04:00.000Z");
+    first.timeText = QStringLiteral("12:04");
+    huginn::model::ChatMessage second;
+    second.id = QStringLiteral("msg_01ARZ3NDEKTSV4RRFFQ69G5FBW");
+    second.channelId = first.channelId;
+    second.authorId = QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FBW");
+    second.authorName = QStringLiteral("Ben");
+    second.content = QStringLiteral("This shell renders without any network access.");
+    second.createdAt = QStringLiteral("2026-12-10T12:05:00.000Z");
+    second.timeText = QStringLiteral("12:05");
+    return {first, second};
+}
+
 ShellState reconnectingState() {
     ShellState state = connectedState();
     state.connection = ConnectionState::Reconnecting;
@@ -194,6 +217,7 @@ private slots:
     void disconnectedShell();
     void connectedShell();
     void reconnectingShell();
+    void composerSendsAndEmitsDrafts();
     void screenshots_data();
     void screenshots();
 };
@@ -234,13 +258,16 @@ void MainWindowTest::connectedShell() {
     MainWindow window(QStringLiteral("about"));
     window.setShellState(connectedState());
     window.setCommunity(communityForTest());
+    window.openChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+                       QStringLiteral("# general"));
+    window.setMessages(messagesForTest());
     window.show();
     QCoreApplication::processEvents();
 
     QCOMPARE(window.windowTitle(), QStringLiteral("Huginn — Test Nest"));
     auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"));
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("mainTabs"));
-    auto* chat = window.findChild<QTextBrowser*>(QStringLiteral("chatView"));
+    auto* chat = window.findChild<QListView*>(QStringLiteral("chatView"));
     auto* composer = window.findChild<QPlainTextEdit*>(QStringLiteral("composer"));
     auto* voice = window.findChild<QLabel*>(QStringLiteral("voiceLabel"));
     auto* online = window.findChild<QLabel*>(QStringLiteral("onlineLabel"));
@@ -260,7 +287,13 @@ void MainWindowTest::connectedShell() {
     QVERIFY(tree->model()->rowCount(tree->model()->index(0, 0)) == 2);
     QCOMPARE(tabs->count(), 2);
     QCOMPARE(tabs->tabText(1), QStringLiteral("# general"));
-    QVERIFY(chat->toPlainText().contains(QStringLiteral("Welcome to the test nest.")));
+    auto* chatModel = qobject_cast<huginn::model::ChatModel*>(chat->model());
+    QVERIFY(chatModel);
+    QCOMPARE(chatModel->rowCount(), 2);
+    QVERIFY(chatModel->index(0, 0)
+                .data(huginn::model::ChatModel::ContentRole)
+                .toString()
+                .contains(QStringLiteral("Welcome")));
     QVERIFY(composer->isEnabled());
     QVERIFY(voice->text().contains(QStringLiteral("Lounge")));
     QCOMPARE(online->text(), QStringLiteral("12 online"));
@@ -279,6 +312,34 @@ void MainWindowTest::reconnectingShell() {
     auto* prompt = window.findChild<QLabel*>(QStringLiteral("connectionPrompt"));
     QCOMPARE(state->text(), QStringLiteral("Reconnecting…"));
     QVERIFY(prompt->isVisible());
+}
+
+void MainWindowTest::composerSendsAndEmitsDrafts() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    MainWindow window(QStringLiteral("about"));
+    window.setShellState(connectedState());
+    window.setCommunity(communityForTest());
+    window.openChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+                       QStringLiteral("# general"));
+    window.show();
+    QCoreApplication::processEvents();
+
+    auto* composer = window.findChild<QPlainTextEdit*>(QStringLiteral("composer"));
+    auto* send = window.findChild<QPushButton*>(QStringLiteral("sendButton"));
+    QVERIFY(composer);
+    QVERIFY(send);
+    QVERIFY(composer->isEnabled());
+
+    QSignalSpy submitted(&window, &MainWindow::messageSubmitted);
+    QSignalSpy drafts(&window, &MainWindow::draftChanged);
+    composer->setPlainText(QStringLiteral("hello"));
+    QVERIFY(send->isEnabled());
+    send->click();
+    QCOMPARE(submitted.count(), 1);
+    QCOMPARE(submitted.at(0).at(0).toString(), QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    QCOMPARE(submitted.at(0).at(1).toString(), QStringLiteral("hello"));
+    QVERIFY(composer->toPlainText().isEmpty());
+    QVERIFY(drafts.count() >= 1);
 }
 
 void MainWindowTest::screenshots_data() {
@@ -305,6 +366,9 @@ void MainWindowTest::screenshots() {
     if (state == 1) {
         window.setShellState(connectedState());
         window.setCommunity(communityForTest());
+        window.openChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+                           QStringLiteral("# general"));
+        window.setMessages(messagesForTest());
     } else if (state == 2) {
         window.setShellState(reconnectingState());
     }

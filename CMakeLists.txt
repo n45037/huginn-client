@@ -105,6 +105,8 @@ set(HUGINN_CORE_SOURCES
     src/core/voice/voice_engine.h
     src/model/channel_tree_model.cpp
     src/model/channel_tree_model.h
+    src/model/chat_model.cpp
+    src/model/chat_model.h
     src/model/community_state.h
     src/model/connection_service.h
 )
@@ -158,6 +160,8 @@ add_library(huginn-ui STATIC
     src/ui/dialogs/identity_dialog.h
     src/ui/dialogs/onboarding_dialog.cpp
     src/ui/dialogs/onboarding_dialog.h
+    src/ui/chat/chat_delegate.cpp
+    src/ui/chat/chat_delegate.h
     src/ui/main_window.cpp
     src/ui/main_window.h
     src/ui/tree/channel_tree_delegate.cpp
@@ -177,6 +181,7 @@ if(HUGINN_BUILD_TESTS)
     set(HUGINN_UNIT_TESTS
         test_build_info
         test_channel_tree_model
+        test_chat_model
         test_config
         test_crash_report
         test_identity
@@ -260,7 +265,7 @@ if(HUGINN_BUILD_TESTS)
     )
 
     add_executable(test_onboarding tests/widgets/test_onboarding.cpp)
-    target_link_libraries(test_onboarding PRIVATE huginn-ui Qt6::Test huginn-warnings)
+    target_link_libraries(test_onboarding PRIVATE huginn-ui huginn-core Qt6::Test huginn-warnings)
     add_test(NAME test_onboarding COMMAND test_onboarding)
     set_tests_properties(test_onboarding PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"

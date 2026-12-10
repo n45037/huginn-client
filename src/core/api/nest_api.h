@@ -54,6 +54,16 @@ struct ApiMember {
     bool owner = false;
 };
 
+struct ApiMessage {
+    QString id;
+    QString channelId;
+    QString authorId;
+    QString authorName;
+    QString content;
+    QString createdAt;
+    QString editedAt;
+};
+
 struct ApiRole {
     QString id;
     QString name;
@@ -80,6 +90,9 @@ public:
 
     void fetchCommunity(const QUrl& apiBaseUrl, const QString& accessToken,
                         std::function<void(ApiCommunity, ApiError)> callback);
+
+    void fetchMessages(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
+                       int limit, std::function<void(QVector<ApiMessage>, ApiError)> callback);
 
 private:
     HttpClient& client_;

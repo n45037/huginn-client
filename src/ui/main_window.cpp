@@ -17,6 +17,8 @@
 #include "ui/main_window.h"
 
 #include "model/channel_tree_model.h"
+#include "model/chat_model.h"
+#include "ui/chat/chat_delegate.h"
 #include "ui/tree/channel_tree_delegate.h"
 
 #include <QAction>
@@ -27,8 +29,10 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QListView>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -38,13 +42,14 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabWidget>
-#include <QTextBrowser>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
+
+#include <utility>
 
 namespace {
 
@@ -271,6 +276,20 @@ QWidget* MainWindow::buildLeftPane() {
     channelTree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     channelTree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     channelTree_->setVisible(false);
+    connect(channelTree_->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            [this](const QModelIndex& current, const QModelIndex&) {
+                if (!current.isValid()) {
+                    return;
+                }
+                const auto kind = static_cast<huginn::model::ChannelTreeModel::Kind>(
+                    current.data(huginn::model::ChannelTreeModel::KindRole).toInt());
+                if (kind != huginn::model::ChannelTreeModel::Kind::Text) {
+                    return;
+                }
+                openChannel(current.data(huginn::model::ChannelTreeModel::ChannelIdRole).toString(),
+                            current.data(huginn::model::ChannelTreeModel::NameRole).toString());
+                emit channelSelected(currentChannelId_);
+            });
     layout->addWidget(channelTree_, 1);
 
     layout->addWidget(buildVoiceStrip());
@@ -331,12 +350,14 @@ QWidget* MainWindow::buildChannelTab() {
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
 
-    chatView_ = new QTextBrowser(page);
+    chatView_ = new QListView(page);
     chatView_->setObjectName(QStringLiteral("chatView"));
     chatView_->setAccessibleName(tr("Chat timeline"));
-    chatView_->setReadOnly(true);
-    chatView_->setOpenExternalLinks(false);
-    chatView_->setPlaceholderText(tr("No channel selected."));
+    chatModel_ = new huginn::model::ChatModel(chatView_);
+    chatView_->setModel(chatModel_);
+    chatView_->setItemDelegate(new huginn::ui::ChatDelegate(chatView_));
+    chatView_->setSelectionMode(QAbstractItemView::NoSelection);
+    chatView_->setWordWrap(true);
     layout->addWidget(chatView_, 1);
 
     typingLine_ = new QLabel(page);
@@ -352,12 +373,21 @@ QWidget* MainWindow::buildChannelTab() {
     composer_->setPlaceholderText(tr("Type a message..."));
     composer_->setFixedHeight(74);
     composer_->setEnabled(false);
+    composer_->installEventFilter(this);
     composerRow->addWidget(composer_, 1);
 
     sendButton_ = new QPushButton(tr("Send"), page);
     sendButton_->setObjectName(QStringLiteral("sendButton"));
     sendButton_->setAccessibleName(tr("Send message"));
     sendButton_->setEnabled(false);
+    connect(sendButton_, &QPushButton::clicked, this, &MainWindow::submitComposer);
+    connect(composer_, &QPlainTextEdit::textChanged, this, [this] {
+        if (suppressDraftSignal_ || currentChannelId_.isEmpty()) {
+            return;
+        }
+        emit draftChanged(currentChannelId_, composer_->toPlainText());
+        sendButton_->setEnabled(!composer_->toPlainText().isEmpty());
+    });
     composerRow->addWidget(sendButton_, 0, Qt::AlignBottom);
     layout->addLayout(composerRow);
     return page;
@@ -432,6 +462,7 @@ void MainWindow::buildStatusBar() {
 void MainWindow::setShellState(const huginn::model::ShellState& state) {
     using huginn::model::ConnectionState;
 
+    state_ = state.connection;
     const bool connected = state.connection == ConnectionState::Online;
     const bool hasNest = !state.nestName.isEmpty();
     setWindowTitle(hasNest ? tr("Huginn — %1").arg(state.nestName) : tr("Huginn"));
@@ -448,15 +479,21 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
                                ? tr("Welcome to Huginn")
                                : state.nestName);
 
-    renderMessages(state);
     renderStatus(state);
     renderVoiceStrip(state);
 
-    tabs_->setTabText(1, state.tabs.isEmpty() ? tr("Channel") : state.tabs.front().title);
-    const bool hasChannel = !state.tabs.isEmpty();
-    composer_->setEnabled(connected && hasChannel);
-    sendButton_->setEnabled(connected && hasChannel);
-    if (connected && hasChannel) {
+    composer_->setEnabled(connected && !currentChannelId_.isEmpty());
+    sendButton_->setEnabled(connected && !currentChannelId_.isEmpty() &&
+                            !composer_->toPlainText().isEmpty());
+    if (!connected) {
+        currentChannelId_.clear();
+        chatModel_->clear();
+        tabs_->setTabText(1, tr("Channel"));
+        suppressDraftSignal_ = true;
+        composer_->clear();
+        suppressDraftSignal_ = false;
+        tabs_->setCurrentWidget(serverTab_);
+    } else if (!currentChannelId_.isEmpty()) {
         tabs_->setCurrentWidget(channelTab_);
     } else {
         tabs_->setCurrentWidget(serverTab_);
@@ -470,15 +507,6 @@ void MainWindow::setCommunity(const huginn::model::CommunityState& community) {
         channelTree_->clearSelection();
         channelTree_->setCurrentIndex({});
     }
-}
-
-void MainWindow::renderMessages(const huginn::model::ShellState& state) {
-    QString text;
-    for (const auto& message : state.messages) {
-        text += QStringLiteral("%1 %2: %3\n").arg(message.time, message.author, message.text);
-    }
-    chatView_->setPlainText(text);
-    typingLine_->setVisible(false);
 }
 
 void MainWindow::renderStatus(const huginn::model::ShellState& state) {
@@ -520,6 +548,59 @@ void MainWindow::renderVoiceStrip(const huginn::model::ShellState& state) {
     leaveVoiceButton_->setEnabled(inVoice);
     micButton_->setChecked(state.voiceMuted);
     deafenButton_->setChecked(state.voiceDeafened);
+}
+
+void MainWindow::openChannel(const QString& channelId, const QString& title) {
+    currentChannelId_ = channelId;
+    tabs_->setTabText(1, title.isEmpty() ? tr("Channel") : title);
+    chatModel_->clear();
+    composer_->setEnabled(!channelId.isEmpty() && state_ == huginn::model::ConnectionState::Online);
+    sendButton_->setEnabled(false);
+    suppressDraftSignal_ = true;
+    composer_->clear();
+    suppressDraftSignal_ = false;
+    tabs_->setCurrentWidget(channelTab_);
+}
+
+void MainWindow::setMessages(QVector<huginn::model::ChatMessage> messages) {
+    chatModel_->setMessages(std::move(messages));
+    chatView_->scrollToBottom();
+}
+
+void MainWindow::appendMessage(const huginn::model::ChatMessage& message) {
+    chatModel_->appendMessage(message);
+    chatView_->scrollToBottom();
+}
+
+void MainWindow::setDraft(const QString& text) {
+    suppressDraftSignal_ = true;
+    composer_->setPlainText(text);
+    suppressDraftSignal_ = false;
+    sendButton_->setEnabled(!text.isEmpty() && !currentChannelId_.isEmpty());
+}
+
+void MainWindow::submitComposer() {
+    const QString text = composer_->toPlainText().trimmed();
+    if (text.isEmpty() || currentChannelId_.isEmpty()) {
+        return;
+    }
+    emit messageSubmitted(currentChannelId_, text);
+    suppressDraftSignal_ = true;
+    composer_->clear();
+    suppressDraftSignal_ = false;
+    sendButton_->setEnabled(false);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == composer_ && event->type() == QEvent::KeyPress) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
+            (key->modifiers() & Qt::ShiftModifier) == 0) {
+            submitComposer();
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::showAbout() {

@@ -39,12 +39,14 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QStringList>
+#include <QThread>
 #include <QTimer>
 #include <QtGlobal>
 
 #include <cstdio>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace {
 
@@ -170,7 +172,13 @@ int main(int argc, char* argv[]) {
 
     auto* connectService = new huginn::api::ConnectService(
         *identityManager->identity(), identityManager->secureStore(), config.flocks, &application);
-    auto* session = new huginn::session::SessionController(config.dataDir, &application);
+    auto* session = new huginn::session::SessionController(config.dataDir);
+    QThread sessionThread;
+    session->relocateTo(&sessionThread);
+    QObject::connect(&sessionThread, &QThread::finished, session, &QObject::deleteLater);
+    sessionThread.start();
+    qRegisterMetaType<huginn::api::NestDiscovery>("huginn::api::NestDiscovery");
+    qRegisterMetaType<huginn::api::AuthTokens>("huginn::api::AuthTokens");
 
     const auto voice = huginn::voice::create_voice_engine();
     qInfo().noquote() << huginn::build_info::summary();
@@ -226,6 +234,24 @@ int main(int argc, char* argv[]) {
                      });
     QObject::connect(session, &huginn::session::SessionController::communityChanged, &window,
                      &MainWindow::setCommunity);
+    QObject::connect(&window, &MainWindow::channelSelected, session,
+                     [session](const QString& channelId) { session->loadChannel(channelId); });
+    QObject::connect(&window, &MainWindow::messageSubmitted, session,
+                     [session](const QString& channelId, const QString& text) {
+                         session->sendMessage(channelId, text);
+                     });
+    QObject::connect(&window, &MainWindow::draftChanged, session,
+                     [session](const QString& channelId, const QString& text) {
+                         session->saveDraft(channelId, text);
+                     });
+    QObject::connect(session, &huginn::session::SessionController::messagesLoaded, &window,
+                     [&window](const QString&, QVector<huginn::model::ChatMessage> messages) {
+                         window.setMessages(std::move(messages));
+                     });
+    QObject::connect(session, &huginn::session::SessionController::messageAppended, &window,
+                     &MainWindow::appendMessage);
+    QObject::connect(session, &huginn::session::SessionController::draftLoaded, &window,
+                     [&window](const QString&, const QString& text) { window.setDraft(text); });
     QObject::connect(session, &huginn::session::SessionController::errorOccurred, &window,
                      [&applyState](const QString& message) {
                          applyState(huginn::model::ConnectionState::Offline, 0, message);
@@ -241,6 +267,10 @@ int main(int argc, char* argv[]) {
     }
 
     const int result = application.exec();
+    QMetaObject::invokeMethod(session, &huginn::session::SessionController::stop,
+                              Qt::BlockingQueuedConnection);
+    sessionThread.quit();
+    sessionThread.wait();
     huginn::logging::shutdown();
     return result;
 }

@@ -22,6 +22,7 @@
 #include "core/api/nest_api.h"
 #include "core/gateway/gateway_client.h"
 #include "core/store/database.h"
+#include "model/chat_model.h"
 #include "model/community_state.h"
 #include "model/shell_state.h"
 
@@ -29,6 +30,7 @@
 #include <QObject>
 #include <QString>
 
+class QThread;
 class QTimer;
 
 namespace huginn::session {
@@ -52,6 +54,10 @@ public:
     void start(const api::NestDiscovery& discovery, const api::AuthTokens& tokens);
     void stop();
 
+    /// Moves the controller and its member QObjects to `thread` before start.
+    /// Call only while idle, from the object's current thread.
+    void relocateTo(QThread* thread);
+
     [[nodiscard]] model::ConnectionState state() const;
     [[nodiscard]] bool cacheOpen() const;
 
@@ -60,6 +66,11 @@ public:
     [[nodiscard]] QString enqueueMessage(const QString& channelId, const QString& content,
                                          QString* error = nullptr);
 
+    /// Loads cached history immediately, then refreshes from REST when online.
+    void loadChannel(const QString& channelId);
+    void sendMessage(const QString& channelId, const QString& content);
+    void saveDraft(const QString& channelId, const QString& text);
+
     void flushOutbox();
 
 signals:
@@ -67,6 +78,10 @@ signals:
     void reconnecting(int seconds);
     void messageCached(qint64 sequence, const QString& channelId, const QString& messageId);
     void communityChanged(const huginn::model::CommunityState& community);
+    void messagesLoaded(const QString& channelId,
+                        const QVector<huginn::model::ChatMessage>& messages);
+    void messageAppended(const huginn::model::ChatMessage& message);
+    void draftLoaded(const QString& channelId, const QString& text);
     void resyncRequired();
     void outboxSent(const QString& nonce);
     void errorOccurred(const QString& message);

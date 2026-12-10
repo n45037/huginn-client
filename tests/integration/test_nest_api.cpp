@@ -35,6 +35,7 @@ class NestApiTest final : public QObject {
 
 private slots:
     void fetchesAndPagesTheCommunity();
+    void fetchesMessages();
     void reportsAnError();
 };
 
@@ -93,6 +94,35 @@ void NestApiTest::fetchesAndPagesTheCommunity() {
     QVERIFY(community.members.at(0).owner);
     QCOMPARE(community.roles.size(), 1);
     QCOMPARE(community.roles.at(0).permissions, 1U);
+}
+
+void NestApiTest::fetchesMessages() {
+    FakeHttpServer server;
+    QVERIFY(server.ready());
+    server.routeJson("GET", "/api/v1/channels/chn_a/messages",
+                     page(R"([{"id":"msg_a","channel_id":"chn_a",)"
+                          R"("author":{"id":"usr_a","display_name":"Ada","avatar_url":null,)"
+                          R"("created_at":"2026-12-10T12:00:00.000Z"},"content":"Hello",)"
+                          R"("created_at":"2026-12-10T12:00:00.000Z","edited_at":null}])",
+                          "null"));
+
+    huginn::api::HttpClient client;
+    huginn::api::NestApi api(client);
+    QVector<huginn::api::ApiMessage> messages;
+    huginn::api::ApiError error;
+    bool done = false;
+    api.fetchMessages(QUrl(server.url().toString() + QStringLiteral("/api/v1")),
+                      QStringLiteral("access-token-0123456789"), QStringLiteral("chn_a"), 50,
+                      [&](QVector<huginn::api::ApiMessage> value, huginn::api::ApiError failure) {
+                          messages = std::move(value);
+                          error = failure;
+                          done = true;
+                      });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+    QVERIFY2(!error.isError(), qPrintable(error.message));
+    QCOMPARE(messages.size(), 1);
+    QCOMPARE(messages.at(0).authorName, QStringLiteral("Ada"));
+    QCOMPARE(messages.at(0).content, QStringLiteral("Hello"));
 }
 
 void NestApiTest::reportsAnError() {

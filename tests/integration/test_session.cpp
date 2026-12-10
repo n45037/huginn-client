@@ -24,6 +24,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
 namespace {
 
@@ -52,6 +53,7 @@ class SessionTest final : public QObject {
 private slots:
     void persistsDispatchAndAcknowledges();
     void flushesTheOutbox();
+    void runsOnItsOwnThread();
 };
 
 void SessionTest::persistsDispatchAndAcknowledges() {
@@ -123,6 +125,36 @@ void SessionTest::flushesTheOutbox() {
     QCOMPARE(request.value(QStringLiteral("content")).toString(), QStringLiteral("queued message"));
     QCOMPARE(request.value(QStringLiteral("nonce")).toString(), nonce);
     session.stop();
+}
+
+void SessionTest::runsOnItsOwnThread() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+
+    QThread thread;
+    auto* session = new huginn::session::SessionController(dir.path());
+    session->relocateTo(&thread);
+    connect(&thread, &QThread::finished, session, &QObject::deleteLater);
+    QSignalSpy states(session, &huginn::session::SessionController::stateChanged);
+    thread.start();
+
+    const auto discovery = fakegateway::makeDiscovery(gateway.url());
+    const auto tokens = fakegateway::makeTokens();
+    QMetaObject::invokeMethod(
+        session, [session, discovery, tokens] { session->start(discovery, tokens); },
+        Qt::QueuedConnection);
+    QTRY_VERIFY_WITH_TIMEOUT(states.count() >= 2, 5000);
+    QCOMPARE(states.last().at(0).value<huginn::model::ConnectionState>(),
+             huginn::model::ConnectionState::Online);
+
+    QMetaObject::invokeMethod(session, &huginn::session::SessionController::stop,
+                              Qt::BlockingQueuedConnection);
+    thread.quit();
+    QVERIFY(thread.wait(5000));
 }
 
 QTEST_GUILESS_MAIN(SessionTest)
