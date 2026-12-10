@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C08 complete; C09 not started
+Status: C01–C09 complete; C10 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -347,7 +347,7 @@ map.
 | C06 Gateway client and connection state | complete | `plans/06-gateway.md` |
 | C07 Local store and session controller | complete | `plans/07-store-session.md` |
 | C08 Channel tree and community state | complete | `plans/08-tree.md` |
-| C09 Chat view and composer | not started | `plans/09-chat.md` |
+| C09 Chat view and composer | complete | `plans/09-chat.md` |
 | C10 Voice engine | not started | `plans/10-voice-engine.md` |
 | C11 Voice user experience | not started | `plans/11-voice-ux.md` |
 | C12 Settings, notifications, bookmarks | not started | `plans/12-settings.md` |
@@ -397,7 +397,7 @@ New ADRs live in `docs/adr/`:
 - 0004 — Threads and the session controller (accepted, C06).
 - 0005 — Cache schema and outbox (accepted, C07).
 - 0006 — Keychain with an encrypted-file fallback (C04).
-- 0007 — Chat rendering with item delegates and rich text documents (C09).
+- 0007 — Chat rendering with item delegates and text documents (accepted, C09).
 - 0008 — Unsigned builds and manual updates (C13).
 - 0009 — Taking over `CLIENT_GUIDE.md` (C14).
 - 0010 — Session-thread move deferred to C08 (accepted, C07).
@@ -434,6 +434,9 @@ New ADRs live in `docs/adr/`:
 - C08 is complete: paged community sync, the channel tree model and two-line
   delegate, cached rooms/channels/members/roles, and live room/channel events.
   ADR 0011 is accepted.
-- `make check` is green locally on macOS arm64 with 19 tests. Next: C09.
+- C09 is complete: history fetch and cache hydration, the chat model and
+  delegate, composer send/draft flow through the outbox, channel selection, and
+  the session-thread move. ADR 0007 is accepted.
+- `make check` is green locally on macOS arm64 with 20 tests. Next: C10.
 
 
