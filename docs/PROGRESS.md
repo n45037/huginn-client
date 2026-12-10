@@ -15,7 +15,7 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers, layers, and clang-format pass.
   - `make test`: 4 of 4 Qt Test targets pass.
-  - `make docs-check`: 17 Markdown files, 67 links, 21 guide sections, protocol
+  - `make docs-check`: 17 Markdown files, 69 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - Contract check against the pinned protocol snapshot passes: `1.0.0-rc.2`,
     99 golden, 94 invalid, 93 schemas covered.
@@ -25,13 +25,17 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
     with mode 0600 and a 0700 data directory.
   - `clangd --check=src/ui/main_window.cpp` reports `All checks completed,
     0 errors` against `build/dev/compile_commands.json`.
-- **CI:** `.github/workflows/ci.yml` has the three-platform `check` job, the
-  `docs` job, and the pinned `contract` job. The first hosted runs exposed
-  environment issues, now fixed: aqt 3.3.0 cannot resolve the Qt 6.11+ split
-  repository layout, the protocol RC.2 tag is not on GitHub, MinGW won the
-  Windows compiler pick, the header scan walked the downloaded `vcpkg/` tree,
-  libsodium needs autotools on Linux and macOS, and Windows tests need Qt's
-  `bin` on `PATH`. The run for commit `2696831` is the verification.
+- **CI:** `.github/workflows/ci.yml` is green on all three platforms for
+  commit `2bdb8db` (run
+  [48602775737](https://github.com/n45037/huginn-client/actions/runs/48602775737)):
+  the three-platform `check` matrix, `docs`, and pinned `contract` jobs pass.
+  The first hosted runs exposed environment issues, now fixed: aqt 3.3.0
+  cannot resolve the Qt 6.11+ split repository layout, the protocol RC.2 tag
+  is not on GitHub, MinGW won the Windows compiler pick, the header scan walked
+  the downloaded `vcpkg/` tree, libsodium needs autotools on Linux and macOS,
+  and Windows tests need Qt's `bin` on `PATH`. GitHub Actions was degraded
+  during the first macOS attempt; the queued job was canceled and re-run after
+  recovery.
 - **Git:** C01 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 
@@ -89,9 +93,8 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
 - **No performance baseline.** `make perf` fails by design until C03.
 - **No packaging.** `make package` fails by design until C13.
 - **Config is read-only.** Saved settings and drafts arrive with the store.
-- **CI is not yet green.** The environment fixes are in place, but the
-  three-platform `check` job still needs one fully green hosted run. Record the
-  result in the next hand-off.
+- **CI is green** on macOS, Linux, and Windows for commit `2bdb8db`; see the
+  hand-off. Keep the environment fixes in place.
 - **Company name and domain:** `Huginn` / `huginn.dev` are placeholders in
   `main.cpp` and `paths`. Confirm before release so data paths do not move.
 - **Qt module set:** Qt 6.12.1 base includes Qt Svg and a large QML tree that

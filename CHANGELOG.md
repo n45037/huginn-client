@@ -30,6 +30,8 @@ No release has been tagged from this tree yet. The release process is in
 - Four Qt Test targets, CTest integration, and offscreen execution.
 - Repository checks for documentation links and anchors, AGPL headers, and
   module boundaries.
+- Compile database export, a committed `.clangd` for clangd, and a `make tidy`
+  target backed by `.clang-tidy`.
 - CI for macOS, Linux, and Windows, plus documentation and pinned protocol
   contract jobs.
 - ADR 0001 (Qt 6 Widgets and LGPL) and ADR 0003 (CMake, vcpkg, pinned Qt).

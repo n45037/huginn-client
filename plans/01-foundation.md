@@ -95,8 +95,9 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 - Contract check — `make spec-check` runs the vendored checker in
   `tools/contract` against `spec/`; it passed with `1.0.0-rc.2`, 99 golden,
   94 invalid, 93 schemas covered, and a verified manifest.
-- CI — configured for macOS, Linux, and Windows; the first hosted run is still
-  pending and is recorded in `docs/PROGRESS.md`.
+- CI — green on macOS, Linux, and Windows for commit `2bdb8db` (run
+  [48602775737](https://github.com/n45037/huginn-client/actions/runs/48602775737)):
+  the three-platform `check` matrix, `docs`, and pinned `contract` jobs pass.
 - `cmake --preset dev` — requires `QTDIR` and `external/vcpkg`; the Makefile
   passes both explicitly and is the supported local path.
 
