@@ -80,7 +80,7 @@ voice-check:
 	$(CTEST) --test-dir "$(VOICE_BUILD_DIR)" --output-on-failure
 
 live-test:
-	@echo "live-test: the live suite is added in C07"; exit 1
+	@echo "live-test: no disposable nest is configured; see docs/PROGRESS.md"; exit 1
 
 perf: build
 	./scripts/perf.sh "$(BUILD_DIR)/huginn-client"

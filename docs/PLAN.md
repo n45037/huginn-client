@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C06 complete; C07 not started
+Status: C01–C07 complete; C08 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -309,7 +309,7 @@ C01 provides the unit harness; C02 adds the voice engine test; C03 adds the
 offscreen widget test with per-platform screenshot baselines and the startup
 probe; C04 adds the identity, vault, manager, and onboarding tests; C05 adds
 the loopback fake nest/flock and the discovery, auth, flock, and Connect dialog
-tests. `docs/architecture.md` records the module boundaries that the loopback,
+tests; C06 adds the fake gateway; C07 adds the SQLite store and session tests. `docs/architecture.md` records the module boundaries that the loopback,
 widget, live, and security tests use.
 
 ## 13. Third-party client guide
@@ -345,7 +345,7 @@ map.
 | C04 Identity and onboarding | complete | `plans/04-identity.md` |
 | C05 Discovery, authentication, directory, Connect dialog | complete | `plans/05-connect.md` |
 | C06 Gateway client and connection state | complete | `plans/06-gateway.md` |
-| C07 Local store and session controller | not started | `plans/07-store-session.md` |
+| C07 Local store and session controller | complete | `plans/07-store-session.md` |
 | C08 Channel tree and community state | not started | `plans/08-tree.md` |
 | C09 Chat view and composer | not started | `plans/09-chat.md` |
 | C10 Voice engine | not started | `plans/10-voice-engine.md` |
@@ -395,11 +395,12 @@ New ADRs live in `docs/adr/`:
 - 0002 — Voice media stack: libwebrtc through vcpkg (accepted, C02).
 - 0003 — CMake, vcpkg manifest, and pinned Qt (accepted, C01).
 - 0004 — Threads and the session controller (accepted, C06).
-- 0005 — Cache schema and outbox (C07).
+- 0005 — Cache schema and outbox (accepted, C07).
 - 0006 — Keychain with an encrypted-file fallback (C04).
 - 0007 — Chat rendering with item delegates and rich text documents (C09).
 - 0008 — Unsigned builds and manual updates (C13).
 - 0009 — Taking over `CLIENT_GUIDE.md` (C14).
+- 0010 — Session-thread move deferred to C08 (accepted, C07).
 
 ## 18. Current state
 
@@ -427,5 +428,8 @@ New ADRs live in `docs/adr/`:
 - C06 is complete: the gateway v1 handshake, heartbeat acknowledgements,
   sequenced dispatch with a gap-safe reconnect, resume, backoff, and the shell
   connection state. ADR 0004 is accepted.
-- `make check` is green locally on macOS arm64 with 15 tests. Next: C07.
+- C07 is complete: the SQLite cache, crash-safe outbox, session controller
+  that persists before acknowledging and clears on resync, and the fake
+  gateway/HTTP session test. ADR 0005 is accepted. `make check` is green with
+  17 tests. Next: C08.
 

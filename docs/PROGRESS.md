@@ -1,22 +1,23 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C06 Gateway client and connection state)
+Updated: 2026-12-10 by OpenCode (C07 Local store and session controller)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C06: the gateway v1 client with
-  HELLO → IDENTIFY → READY, heartbeat acknowledgements, sequenced dispatch,
-  resume, backoff, close-code handling, and the shell connection state.
-- **Current chunk:** C06 — Gateway client and connection state. **Status:
+- **Last session:** 2026-12-10 — completed C07: the SQLite cache and schema,
+  the crash-safe outbox, the session controller that persists before
+  acknowledging and clears on resync, and the session tests.
+- **Current chunk:** C07 — Local store and session controller. **Status:
   complete.**
-- **Next chunk:** C07 — Local store and session controller.
-- **Exact next task:** materialize `plans/07-store-session.md` from the chunk
-  index in `docs/PLAN.md`, then start C07 Task 1.
+- **Next chunk:** C08 — Channel tree and community state.
+- **Exact next task:** materialize `plans/08-tree.md` from the chunk index in
+  `docs/PLAN.md`, then start C08 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers (75 source files), layers, and clang-format pass.
-  - `make test`: 15 of 15 Qt Test targets pass, including gateway, discovery,
-    auth, flock, identity, vault, onboarding, connect dialog, and widget tests.
-  - `make docs-check`: 25 Markdown files, 77 links, 21 guide sections, protocol
+  - `make lint`: headers (82 source files), layers, and clang-format pass.
+  - `make test`: 17 of 17 Qt Test targets pass, including store, session,
+    gateway, discovery, auth, flock, identity, vault, onboarding, connect
+    dialog, and widget tests.
+  - `make docs-check`: 28 Markdown files, 80 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
@@ -114,6 +115,15 @@ Updated: 2026-12-10 by OpenCode (C06 Gateway client and connection state)
 - **Connection state:** the app starts the gateway after authentication and
   maps its signals to the shell. `READY.resumed` false emits a resync request
   for C07; the gateway never resets the UI state by itself.
+- **Cache:** `src/core/store/database.*` opens `<data dir>/cache.sqlite` with
+  WAL, foreign keys, and schema version 1. Messages upsert by
+  `(channel_id, message_id)`; drafts, read states, settings, bookmarks, and the
+  outbox are local. Tokens never enter SQLite.
+- **Session controller:** `src/core/session/session_controller.*` owns the
+  cache and gateway. It persists `message.create`/`update`/`delete` before
+  `ack_seq` advances, stores the nest sequence, clears derived data and emits
+  `resyncRequired` when a resume is rejected, and flushes the outbox with
+  stable nonces when online.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -180,10 +190,12 @@ Updated: 2026-12-10 by OpenCode (C06 Gateway client and connection state)
   `libasound2-dev` and `libltdl-dev`; macOS needs `nasm`;
   Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
   before the workflow installed `libltdl-dev`.
-- **No store or session controller.** The gateway keeps a connection and
-  dispatches events, but nothing persists them, sends an outbox, or hydrates
-  the UI from cache. C07. A `resyncRequired` signal currently has no consumer.
+- **No UI models or chat/tree.** The cache and session controller persist
+  events, but the shell is not hydrated from them and the channel tree/chat
+  views arrive in C08–C09. `resyncRequired` has no UI consumer yet.
 - **No voice session.** C10–C11.
+- **The session thread move is deferred to C08.** ADR 0010 records it; until
+  then the controller lives on the GUI thread but makes only async/quick calls.
 - **Reconnect state is in memory only.** Resume tokens and the last sequence
   are lost on restart, so a restart always starts a fresh gateway session.
 - **Live suite.** No disposable nest/flock was available, so `make live-test`
@@ -283,6 +295,18 @@ Updated: 2026-12-10 by OpenCode (C06 Gateway client and connection state)
 - **The identity is loaded synchronously before the window.** qtkeychain uses a
   nested event loop. A keychain that never answers blocks startup; C06 may add
   a splash or move it. Do not call it from a paint or audio callback.
+- **SQLite binds a null QString/QByteArray as NULL.** `nests.features_json` and
+  `messages.edited_at` are nullable for this reason; do not make them NOT NULL
+  without binding an explicit empty value. `features_json` normally carries
+  `{}` from the session controller.
+- **WAL creates `cache.sqlite-wal` and `-shm`.** Clearing the cache or identity
+  must remove all three files; tests use temporary directories.
+- **An outbox nonce is reused across retries.** The protocol deduplicates by
+  `(author_id, nonce)`; generating a new nonce on retry would duplicate a
+  message. Permanent 4xx drops the row; 429/5xx reschedules.
+- **Ack only after the write.** `GatewayClient::setAutoAck(false)` and
+  `acknowledge(seq)` exist for the session controller; do not re-enable auto-ack
+  in the app path.
 - **The gateway test takes about five seconds.** Backoff is 1 s with jitter and
   the test waits for a second socket; keep the suite timeout above the CTest
   five-minute default. Do not reduce backoff below the spec's 1 s minimum just
@@ -408,8 +432,8 @@ ctest --test-dir build/voice --output-on-failure
 | Tests | 9 unit + 2 widget targets, CTest, offscreen; voice and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C06 complete |
-| Next | C07 |
+| Current chunk | C07 complete |
+| Next | C08 |
 
 ## Chunk status
 
@@ -422,7 +446,7 @@ ctest --test-dir build/voice --output-on-failure
 | C04 Identity and onboarding | complete | C04 commit |
 | C05 Discovery, authentication, directory, Connect dialog | complete | C05 commit |
 | C06 Gateway client and connection state | complete | C06 commit |
-| C07 Local store and session controller | not started | — |
+| C07 Local store and session controller | complete | C07 commit |
 | C08 Channel tree and community state | not started | — |
 | C09 Chat view and composer | not started | — |
 | C10 Voice engine | not started | — |
@@ -432,6 +456,19 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C07 Local store and session controller
+- Added `src/core/store/database.*` with schema version 1, WAL, foreign keys,
+  message upsert/order, drafts, read states, settings, bookmarks, and outbox.
+- Added `src/core/session/session_controller.*`: opens the cache, saves nest
+  metadata, persists message dispatches before acknowledging, stores the nest
+  sequence, clears derived data on a rejected resume, and flushes the outbox.
+- Added `GatewayClient::setAutoAck`/`acknowledge` so the session owns the ack
+  point.
+- Wired the app to the session controller; the shell still follows gateway
+  states.
+- Added `test_store` and `test_session`; `make check` is green with 17 tests.
+- Added ADR 0005 (cache and outbox) and ADR 0010 (session-thread timing).
 
 ### 2026-12-10 — C06 Gateway client and connection state
 - Added `src/core/gateway/gateway_client.*`: HELLO validation, IDENTIFY,

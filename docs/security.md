@@ -1,8 +1,8 @@
 # Security
 
-Status: C04–C06 implement the identity, the secure stores, token persistence,
-and the gateway session. The rules below are binding for this client and for
-third-party clients.
+Status: C04–C07 implement the identity, the secure stores, token persistence,
+the gateway session, and the disposable cache and outbox. The rules below are
+binding for this client and for third-party clients.
 
 ## Trust boundaries
 
