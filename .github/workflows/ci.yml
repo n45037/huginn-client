@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -73,7 +74,7 @@ jobs:
 
       - name: Install macOS system dependencies
         if: runner.os == 'macOS'
-        run: brew install autoconf autoconf-archive automake libtool ninja
+        run: brew install autoconf autoconf-archive automake libtool ninja nasm
 
       - name: Install Python
         uses: actions/setup-python@v5
@@ -132,6 +133,142 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure
+
+  voice-spike:
+    name: voice spike (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            qt_host: mac
+            qt_arch: clang_64
+            qt_dir: macos
+            cc: clang
+            cxx: clang++
+          - os: ubuntu-24.04
+            qt_host: linux
+            qt_arch: linux_gcc_64
+            qt_dir: gcc_64
+            cc: gcc
+            cxx: g++
+          - os: windows-latest
+            qt_host: windows
+            qt_arch: win64_msvc2022_64
+            qt_dir: msvc2022_64
+            cc: cl
+            cxx: cl
+    env:
+      QTDIR: ${{ github.workspace }}/.qt/6.12.1/${{ matrix.qt_dir }}
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-binary-cache
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf \
+            autoconf-archive \
+            automake \
+            libtool \
+            ninja-build \
+            nasm \
+            libasound2-dev \
+            libpulse-dev \
+            libgl1-mesa-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-0 \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libdbus-1-dev
+
+      - name: Install macOS system dependencies
+        if: runner.os == 'macOS'
+        run: brew install autoconf autoconf-archive automake libtool ninja nasm
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install aqtinstall
+        shell: bash
+        run: |
+          python -m pip install --upgrade \
+            "aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
+
+      - name: Install Qt 6.12.1
+        shell: bash
+        run: |
+          python -m aqt install-qt "${{ matrix.qt_host }}" desktop 6.12.1 "${{ matrix.qt_arch }}" \
+            --outputdir "${{ github.workspace }}/.qt" \
+            --modules qtwebsockets
+
+      - name: Install vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: voice-spike-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Add Qt to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "$QTDIR/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare the binary cache
+        shell: bash
+        run: mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+
+      - name: Configure with voice and measure
+        shell: bash
+        run: |
+          start=$(date +%s)
+          cmake -S . -B build-voice -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER="${{ matrix.cc }}" \
+            -DCMAKE_CXX_COMPILER="${{ matrix.cxx }}" \
+            -DCMAKE_PREFIX_PATH="$QTDIR" \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DHUGINN_VOICE=ON
+          end=$(date +%s)
+          echo "configure and dependency install: $((end - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and measure
+        shell: bash
+        run: |
+          start=$(date +%s)
+          cmake --build build-voice
+          end=$(date +%s)
+          echo "build: $((end - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Test
+        shell: bash
+        timeout-minutes: 5
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build-voice --output-on-failure
+
+      - name: Record sizes
+        shell: bash
+        run: |
+          du -sh build-voice/vcpkg_installed | tee -a "$GITHUB_STEP_SUMMARY"
+          find build-voice/vcpkg_installed \( -name 'libwebrtc.a' -o -name 'webrtc.lib' \) \
+            -exec du -h {} + | tee -a "$GITHUB_STEP_SUMMARY"
 
   docs:
     name: documentation
