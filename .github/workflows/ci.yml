@@ -26,7 +26,7 @@ jobs:
             qt_dir: macos
           - os: ubuntu-latest
             qt_host: linux
-            qt_arch: gcc_64
+            qt_arch: linux_gcc_64
             qt_dir: gcc_64
           - os: windows-latest
             qt_host: windows
@@ -66,7 +66,9 @@ jobs:
           python-version: "3.13"
 
       - name: Install aqtinstall
-        run: python -m pip install --upgrade aqtinstall
+        run: |
+          python -m pip install --upgrade \
+            "aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
 
       - name: Install Qt 6.12.1
         shell: bash
@@ -132,7 +134,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: n45037/huginn-protocol
-          ref: spec-v1.0.0-rc.2
+          ref: 115a3c7beb450ed2e337eef34184afe90f4171d5
           path: protocol
 
       - name: Install Node

@@ -51,7 +51,9 @@ fi
 if [ ! -x "$aqt_venv/bin/aqt" ]; then
     echo "bootstrap: creating aqtinstall environment in $aqt_venv"
     python3 -m venv "$aqt_venv"
-    "$aqt_venv/bin/pip" install --quiet --upgrade pip aqtinstall
+    "$aqt_venv/bin/pip" install --quiet --upgrade pip
+    "$aqt_venv/bin/pip" install --quiet \
+        "aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
 fi
 
 if [ ! -f "$qt_root/$qt_version/$qt_arch/lib/cmake/Qt6/Qt6Config.cmake" ]; then
