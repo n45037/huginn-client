@@ -1,7 +1,7 @@
 # UI design
 
-Status: bootstrap. This is the specification C03 implements and C13 polishes.
-It follows TeamSpeak 3's layout, not Discord's.
+Status: C03 implements the shell, the theme tokens, and the first screenshot
+baselines; C13 polishes. It follows TeamSpeak 3's layout, not Discord's.
 
 ## Window
 
@@ -169,3 +169,8 @@ C03 captures these states in both themes:
 8. Error banner while reconnecting.
 
 Each baseline is stored per platform under `tests/widgets/baselines/`.
+C03 commits the macOS baselines for the disconnected, connected (dark and
+light), and reconnecting states. Run the widget test with
+`HUGINN_UPDATE_BASELINES=1` on Linux and Windows to add those baselines; a
+missing platform baseline skips with an actionable message, and CI uploads
+mismatched screenshots as artifacts.

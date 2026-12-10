@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01 Foundation and C02 Voice stack spike complete; C03 not started
+Status: C01–C03 complete; C04 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -305,10 +305,10 @@ Details are in [`performance.md`](performance.md).
 - A sanitizer CI job.
 - Security tests for redaction, URL policy, and HTML safety.
 
-C01 provides the test harness and four unit targets: build information, config
-loading, log redaction, and crash report formatting. `docs/architecture.md`
-records the module boundaries that the loopback, widget, live, and security
-tests will use.
+C01 provides the unit harness; C02 adds the voice engine test; C03 adds the
+offscreen widget test with per-platform screenshot baselines and the startup
+probe. `docs/architecture.md` records the module boundaries that the loopback,
+widget, live, and security tests will use.
 
 ## 13. Third-party client guide
 
@@ -339,7 +339,7 @@ map.
 |---|---|---|
 | C01 Foundation | complete | `plans/01-foundation.md` |
 | C02 Voice stack spike | complete | `plans/02-voice-spike.md` |
-| C03 Design system and static shell | not started | `plans/03-shell.md` |
+| C03 Design system and static shell | complete | `plans/03-shell.md` |
 | C04 Identity and onboarding | not started | `plans/04-identity.md` |
 | C05 Discovery, authentication, directory, Connect dialog | not started | `plans/05-connect.md` |
 | C06 Gateway client and connection state | not started | `plans/06-gateway.md` |
@@ -415,7 +415,7 @@ New ADRs live in `docs/adr/`:
   factory and the default media stack, `ports/pffft` works around a dead
   upstream download, and the manual three-platform `voice-spike` CI job is in
   place. ADR 0002 is accepted.
-- `make check` is green locally on macOS arm64 with 5 tests (voice off);
-  `make voice-check` is green with 5 tests (voice on). Linux and Windows voice
-  numbers are pending the first manual CI run.
-- Next: C03 Task 1.
+- C03 is complete: theme tokens and palette, the TeamSpeak-style static shell,
+offscreen widget tests with macOS baselines, and the startup probe. `make
+check` is green with 6 tests.
+- Next: C04 Task 1.

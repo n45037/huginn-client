@@ -1,9 +1,9 @@
 # Architecture
 
-Status: C01 Foundation and C02 Voice stack spike complete. The build, the
-application skeleton, configuration, logging, crash handling, the voice engine
-boundary with a real libwebrtc backend, and the test and CI harness exist.
-Protocol, network, store, and voice session code arrive in later chunks.
+Status: C01–C03 complete. The build, the themed TeamSpeak-style shell, the
+configuration, logging, crash handling, the voice engine boundary with a real
+libwebrtc backend, and the test and CI harness exist. Protocol, network, store,
+and voice session code arrive in later chunks.
 
 ## Goals
 
@@ -205,30 +205,36 @@ where the compact chat line style or the two-line tree row requires it.
 - Widget tests: `QT_QPA_PLATFORM=offscreen` with screenshot baselines.
 - Live tests: a disposable nest and flock from the sibling checkouts.
 
-C01 creates the harness and four unit targets: `test_build_info`,
-`test_config`, `test_logging`, and `test_crash_report`. C02 adds
-`test_voice_engine`, which checks the null or WebRTC engine according to the
-build feature. Later chunks add targets to the same CTest run.
+C01 creates the unit harness; C02 adds `test_voice_engine`, which checks the
+null or WebRTC engine according to the build feature. C03 adds
+`test_main_window`: offscreen widget assertions, screenshot baselines under
+`tests/widgets/baselines/<platform>/`, and `scripts/perf.sh` with the hidden
+`--startup-probe`. Later chunks add targets to the same CTest run.
 
-## Implemented at C02
+## Implemented at C03
 
 ```text
 src/core/build_info.*          client, Qt, and protocol versions
 src/core/voice/*               VoiceEngine boundary, null engine, WebRTC engine
+src/model/shell_state.h        UI-facing connection and shell value types
 src/app/config.*               TOML + HUGINN_* overrides with validation
 src/app/logging.*              stderr handler and secret redaction
 src/app/crash_handler.*        crash log with version, time, and signal
 src/app/paths.*                platform config and data paths, 0700 data dir
-src/app/main.cpp               argument handling, startup, wiring
-src/ui/main_window.*           placeholder window and About box
+src/app/main.cpp               argument handling, theme, startup, wiring
+src/ui/theme.*                 light/dark tokens, palette, style sheet, font
+src/ui/main_window.*           themed shell: menus, tree, tabs, chat, voice
 tests/unit/*                   five Qt Test targets
+tests/widgets/*                offscreen widget test and screenshot baselines
 ports/pffft/*                  pffft overlay pinned to the WebRTC Chromium copy
 scripts/*                      bootstrap, spec sync, docs/header/layer checks
+scripts/perf.sh                startup probe measurement
 .github/workflows/ci.yml       check, docs, contract, and voice-spike jobs
 ```
 
-The network, protocol, store, session, identity, and voice session code are not
-present yet. `HUGINN_VOICE=ON` proves the media stack; C10 builds the session.
+The shell renders plain snapshots. The network, protocol, store, session,
+identity, and voice session code are not present yet. `HUGINN_VOICE=ON` proves
+the media stack; C10 builds the session.
 
 ## Cross-repo contracts
 

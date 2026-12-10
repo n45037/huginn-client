@@ -10,13 +10,14 @@ implements that contract; it does not define it.
 
 ## Status
 
-C01 Foundation and C02 Voice stack spike are complete against protocol
-`1.0.0-rc.2`. The repository builds a C++20/Qt 6.12 application with the
-placeholder window, `--version`/`--help`, TOML configuration with environment
-overrides, stderr logging with secret redaction, a crash log, five Qt Test
-targets, and CI on macOS, Linux, and Windows. `HUGINN_VOICE=ON` adds the pinned
-libwebrtc engine; the default build stays light with the null engine. ADR 0001,
-ADR 0002, and ADR 0003 record the toolkit, voice, and build decisions.
+C01–C03 are complete against protocol `1.0.0-rc.2`. The repository builds a
+C++20/Qt 6.12 application with the themed TeamSpeak-style shell, `--version` and
+`--help`, TOML configuration with environment overrides, stderr logging with
+secret redaction, a crash log, six Qt Test targets, offscreen screenshot
+baselines, a startup probe, and CI on macOS, Linux, and Windows.
+`HUGINN_VOICE=ON` adds the pinned libwebrtc engine; the default build stays
+light with the null engine. ADR 0001, ADR 0002, and ADR 0003 record the
+toolkit, voice, and build decisions.
 
 The protocol, network, store, identity, chat, and voice session code follow in
 C04–C11. See [`docs/PLAN.md`](docs/PLAN.md) for the chunk index and
@@ -69,7 +70,7 @@ make tidy         # clang-tidy over src and tests
 make check        # lint + test + build; VOICE=0 skips voice
 make voice-check  # build and tests with the voice feature
 make live-test    # disposable nest and flock, then the live suite
-make perf         # measure against the budget
+make perf         # startup probe median
 make docs-check   # links, anchors, guide sections, spec version
 make headers-check
 make package      # build a local release archive under dist/

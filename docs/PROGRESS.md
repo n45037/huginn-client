@@ -1,22 +1,23 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
+Updated: 2026-12-10 by OpenCode (C03 Design system and static shell)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C02 Voice stack spike: measured the
-  pinned vcpkg `webrtc` port, wired `HUGINN_VOICE=ON`, added the WebRTC engine
-  and its smoke test, added a pffft overlay for a dead upstream download, and
-  wrote ADR 0002 plus a manual three-platform voice-spike CI job.
-- **Current chunk:** C02 — Voice stack spike. **Status: complete.**
-- **Next chunk:** C03 — Design system and static shell.
-- **Exact next task:** materialize `plans/03-shell.md` from the chunk index in
-  `docs/PLAN.md`, then C03 Task 1.
+- **Last session:** 2026-12-10 — completed C03 Design system and static
+  shell: light/dark themes, the themed TeamSpeak-style shell, offscreen widget
+  tests with macOS screenshot baselines, and the startup probe with `make perf`.
+- **Current chunk:** C03 — Design system and static shell. **Status: complete.**
+- **Next chunk:** C04 — Identity and onboarding.
+- **Exact next task:** materialize `plans/04-identity.md` from the chunk index in
+  `docs/PLAN.md`, then C04 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (31 source files), layers, and clang-format pass.
-  - `make test`: 5 of 5 Qt Test targets pass.
-  - `make docs-check`: 19 Markdown files, 71 links, 21 guide sections, protocol
+  - `make test`: 6 of 6 Qt Test targets pass, including the offscreen widget
+    test.
+  - `make docs-check`: 20 Markdown files, 75 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
+  - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
     protocol 1.0.0-rc.2.
 - **Voice build:** `make voice-check` configures, builds, links, and passes
@@ -74,10 +75,24 @@ Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
 - **Toolchain:** `scripts/bootstrap.sh` installs Qt 6.12.1 with aqtinstall and
   vcpkg at the pinned baseline. `scripts/sync-spec.sh` re-vendors the protocol
   snapshot and records its version and manifest hash.
-- **Application skeleton:** `QApplication` startup, `--version` and `--help`
-  before GUI startup, unknown-option rejection, a 1024x700 placeholder window
-  with a File/Quit and Help/About menu, an About box with all three versions,
-  and a "Not connected" status bar.
+- **Application:** `QApplication` startup, `--version` and `--help` before GUI
+  startup, unknown-option rejection, theme selection from config, and the
+  static shell. The shell has the Huginn/Connection/Nest/Tools/Help menus, the
+  Connect/Bookmarks/nest/mute/deafen/Settings toolbar, the tree and chat split,
+  tabs, composer, voice strip, and the status bar. Disconnected controls are
+  disabled with explanations.
+- **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
+  palette roles, a small style sheet, the Fusion style, and the per-platform UI
+  font. `HUGINN_THEME` and `[ui] theme` select the theme.
+- **Static states:** disconnected welcome, connecting, reconnecting, offline,
+  incompatible, and online. `src/model/shell_state.h` is a plain snapshot the
+  test and the future session controller populate; widgets never fetch.
+- **Widget tests:** `test_main_window` checks the disconnected, connected, and
+  reconnecting states and compares `QWidget::grab()` against per-platform
+  baselines. macOS baselines are committed; missing platforms skip. CI uploads
+  mismatched screenshots.
+- **Performance:** `scripts/perf.sh` measures `--startup-probe` five times and
+  prints the median; the first baseline is in `docs/performance.md`.
 - **Configuration:** `config.toml` with `[logging]`, `[ui]`, `[security]`,
   `[discovery]`, and `[notifications]`, plus `HUGINN_CONFIG`,
   `HUGINN_DATA_DIR`, `HUGINN_LOG_FILTER`, `HUGINN_THEME`, `HUGINN_KEY_STORE`,
@@ -110,7 +125,8 @@ Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
   `check_docs.py`, with the module boundary enforced and 31 source files
   carrying the AGPL header.
 - **Tests:** build info, config/defaults/TOML/overrides/validation, log
-  redaction, crash report formatting, and voice engine selection/creation.
+  redaction, crash report formatting, voice engine selection/creation, and the
+  widget shell with screenshot baselines.
 - **Documents:** ADR 0001 (Qt 6 Widgets and LGPL), ADR 0002 (libwebrtc through
   vcpkg), and ADR 0003 (CMake, vcpkg, pinned Qt) accepted. PLAN, architecture,
   README, CHANGELOG, notices, release notes, and this hand-off updated.
@@ -132,7 +148,14 @@ Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
   Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
   before the workflow installed `libltdl-dev`.
 - **No protocol, network, store, identity, or session code.** C04–C09.
-- **No widget tests or screenshot baselines.** C03.
+- **Linux and Windows screenshot baselines are missing.** The widget test skips
+  the comparison there; run it with `HUGINN_UPDATE_BASELINES=1` on those
+  platforms and commit the images.
+- **The shell is static.** No channel data, tabs, or messages are fetched; C08
+  and C09 replace the stock tree and plain-text chat.
+- **Startup baseline is 311 ms in a Debug offscreen build.** The 300 ms budget
+  applies to release; about 200 ms is Qt font alias population in offscreen
+  mode. C13 measures release and tunes.
 - **No live suite.** `make live-test` fails by design until C05.
 - **No performance baseline.** `make perf` fails by design until C03.
 - **No packaging.** `make package` fails by design until C13. The release voice
@@ -207,6 +230,16 @@ Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
   `PATH`; the workflow sets up MSVC and passes `-DCMAKE_CXX_COMPILER=cl`.
   The test step prepends `$QTDIR/bin` to `PATH`; without it a missing Qt DLL
   opens a modal dialog and hangs CTest.
+- **Screenshot baselines are per platform.** `tests/widgets/baselines/<platform>/`
+  is selected at compile time. A missing directory makes the screenshot cases
+  skip; it is not a failure. Regenerate with
+  `HUGINN_UPDATE_BASELINES=1 QT_QPA_PLATFORM=offscreen ./build/dev/test_main_window`.
+  A mismatch is saved to `$HUGINN_SCREENSHOT_OUTPUT` (or the temp directory) and
+  CI uploads it as an artifact.
+- **The startup probe measures main() to the first event-loop turn.** It runs
+  offscreen, so it excludes the native window server frame and includes Qt's
+  offscreen font alias cost. Compare release against release, not against the
+  Debug row.
 - **clangd reads `build/dev/compile_commands.json`.** Rerun `make build` after
   changing dependencies.
 - **Tool directories are skipped by the checks.** `.qt/`, `external/`, `build/`,
@@ -229,8 +262,8 @@ make docs-check
 make headers-check
 make spec-check
 make sync-spec
+make perf                       # startup probe median
 make live-test                  # fails until C05, by design
-make perf                       # fails until C03, by design
 make package                    # fails until C13, by design
 ```
 
@@ -256,6 +289,8 @@ ctest --test-dir build/voice --output-on-failure
 
 - Record the Linux and Windows voice numbers from the first manual
   `voice-spike` run in ADR 0002 and this file.
+- Generate and commit Linux and Windows screenshot baselines. The macOS set is
+  in `tests/widgets/baselines/macos/`.
 - Decide in C10 whether the media engine is created at startup, on first voice
   join, or on the session thread, and where WebRTC logs go.
 - The monolithic libwebrtc archive still contains video codecs that 0.1.0 does
@@ -287,11 +322,13 @@ ctest --test-dir build/voice --output-on-failure
 | Logging | stderr with redaction; WebRTC logs at warning until C10 |
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
 | Voice | interface + null engine + libwebrtc engine behind `HUGINN_VOICE` |
-| Tests | 5 unit targets, CTest, offscreen; voice test covers both engines |
+| UI | themed static shell, both themes, six connection states |
+| Performance | startup probe; 311 ms Debug offscreen baseline |
+| Tests | 5 unit + 1 widget target, CTest, offscreen; voice test covers both engines |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C02 complete |
-| Next | C03 |
+| Current chunk | C03 complete |
+| Next | C04 |
 
 ## Chunk status
 
@@ -300,7 +337,7 @@ ctest --test-dir build/voice --output-on-failure
 | Session 1 bootstrap | complete | `68caece` |
 | C01 Foundation | complete | C01 commit |
 | C02 Voice stack spike | complete | C02 commit |
-| C03 Design system and static shell | not started | — |
+| C03 Design system and static shell | complete | C03 commit |
 | C04 Identity and onboarding | not started | — |
 | C05 Discovery, authentication, directory, Connect dialog | not started | — |
 | C06 Gateway client and connection state | not started | — |
@@ -314,6 +351,21 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C03 Design system and static shell
+- Added `src/ui/theme.*`: light and dark tokens, a full `QPalette`, a small
+  style sheet, the Fusion style, and the per-platform UI font. Config and
+  `HUGINN_THEME` select the theme.
+- Replaced the placeholder window with the themed shell: five menus, the
+  toolbar, tree and chat split, tabs, composer, voice strip, and status bar.
+  Disconnected, connecting, reconnecting, offline, incompatible, and online
+  states render from `src/model/shell_state.h`.
+- Added `test_main_window` with offscreen widget assertions and screenshot
+  baselines for four macOS states; CI uploads mismatched screenshots.
+- Added `--startup-probe`, `scripts/perf.sh`, and `make perf`. The first
+  baseline is 311 ms median (dev Debug, offscreen) in `docs/performance.md`.
+- Updated `docs/ui-design.md`, `docs/architecture.md`, PLAN, CHANGELOG, and
+  this hand-off. `make check` is green with 6 tests.
 
 ### 2026-12-10 — C02 Voice stack spike
 - Built the pinned vcpkg `webrtc` port (2026-03-17#1) on macOS arm64: about
