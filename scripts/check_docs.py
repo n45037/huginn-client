@@ -29,9 +29,11 @@ import urllib.parse
 
 SKIP_DIRS = {
     ".git",
+    ".qt",
     "build",
     "dist",
     "external",
+    "node_modules",
     "spec",
     "vcpkg_installed",
     ".cache",

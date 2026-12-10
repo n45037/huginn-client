@@ -30,7 +30,6 @@ VOICE_BUILD_DIR ?= build/voice
 CMAKE ?= cmake
 CTEST ?= ctest
 SPEC_SOURCE ?= ../protocol/dist/spec-snapshot
-PROTOCOL_REPO ?= ../protocol
 
 CMAKE_FLAGS := -S . -G Ninja \
 	-DCMAKE_PREFIX_PATH="$(QTDIR)" \
@@ -91,7 +90,8 @@ sync-spec:
 	./scripts/sync-spec.sh "$(SPEC_SOURCE)"
 
 spec-check:
-	cd "$(PROTOCOL_REPO)" && node scripts/contract-check.mjs --spec "$(CURDIR)/spec"
+	npm ci --prefix tools/contract --ignore-scripts --no-audit --no-fund
+	node tools/contract/scripts/contract-check.mjs --spec spec
 
 clean:
 	rm -rf build dist

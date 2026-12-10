@@ -66,6 +66,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install aqtinstall
+        shell: bash
         run: |
           python -m pip install --upgrade \
             "aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
@@ -130,20 +131,13 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Check out the pinned protocol release
-        uses: actions/checkout@v4
-        with:
-          repository: n45037/huginn-protocol
-          ref: 115a3c7beb450ed2e337eef34184afe90f4171d5
-          path: protocol
-
       - name: Install Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Install protocol tooling
-        run: cd protocol && npm ci
+      - name: Install the contract checker
+        run: npm ci --prefix tools/contract --ignore-scripts --no-audit --no-fund
 
       - name: Verify the vendored snapshot
-        run: cd protocol && node scripts/contract-check.mjs --spec ../spec
+        run: node tools/contract/scripts/contract-check.mjs --spec spec

@@ -29,9 +29,11 @@ DESCRIPTION = (
 COPYRIGHT = "Copyright (C) 2026 Artemii Fedotov (n45037)"
 SKIP_DIRS = {
     ".git",
+    ".qt",
     "build",
     "dist",
     "external",
+    "node_modules",
     "spec",
     "vcpkg_installed",
     ".cache",
