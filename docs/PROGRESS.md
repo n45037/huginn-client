@@ -9,8 +9,8 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   and identity dialogs, and the identity tests.
 - **Current chunk:** C04 — Identity and onboarding. **Status: complete.**
 - **Next chunk:** C05 — Discovery, authentication, directory, Connect dialog.
-- **Exact next task:** materialize `plans/05-connect.md` from the chunk index in
-  `docs/PLAN.md`, then C05 Task 1.
+- **Exact next task:** read the materialized `plans/05-connect.md`, then start
+  C05 Task 1 (HTTP client and discovery).
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (31 source files), layers, and clang-format pass.
   - `make test`: 10 of 10 Qt Test targets pass, including the identity, vault,
@@ -65,9 +65,12 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   - `test_voice_engine` aborted on the headless runner in the PulseAudio ADM
     (`audio_device_pulse_linux.cc`, thread check). The `voice` feature now
     enables ALSA only; PulseAudio and PipeWire go through the ALSA plugin.
-  - Until the run is green, treat the hosted Linux and Windows voice builds as
-    partially verified: Linux configure/build passed, Linux tests and all
-    Windows steps are pending.
+  - The Linux test failure was the PulseAudio ADM aborting on a headless runner.
+    The `voice` feature now enables ALSA only and the CI job uses the filesystem
+    vcpkg cache. A fresh manual run
+    ([48643630296](https://github.com/n45037/huginn-client/actions/runs/48643630296))
+    is queued to verify both fixes and record the numbers. Until it is green,
+    treat the hosted Linux and Windows voice builds as partially verified.
 - **Git:** C02 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 
