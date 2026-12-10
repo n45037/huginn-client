@@ -26,8 +26,8 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
   - `clangd --check=src/ui/main_window.cpp` reports `All checks completed,
     0 errors` against `build/dev/compile_commands.json`.
 - **CI:** `.github/workflows/ci.yml` is green on all three platforms for
-  commit `2bdb8db` (run
-  [48602775737](https://github.com/n45037/huginn-client/actions/runs/48602775737)):
+  commit `01b70c6` (run
+  [48610762991](https://github.com/n45037/huginn-client/actions/runs/48610762991)):
   the three-platform `check` matrix, `docs`, and pinned `contract` jobs pass.
   The first hosted runs exposed environment issues, now fixed: aqt 3.3.0
   cannot resolve the Qt 6.11+ split repository layout, the protocol RC.2 tag
@@ -93,7 +93,7 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
 - **No performance baseline.** `make perf` fails by design until C03.
 - **No packaging.** `make package` fails by design until C13.
 - **Config is read-only.** Saved settings and drafts arrive with the store.
-- **CI is green** on macOS, Linux, and Windows for commit `2bdb8db`; see the
+- **CI is green** on macOS, Linux, and Windows for commit `01b70c6`; see the
   hand-off. Keep the environment fixes in place.
 - **Company name and domain:** `Huginn` / `huginn.dev` are placeholders in
   `main.cpp` and `paths`. Confirm before release so data paths do not move.
@@ -138,6 +138,10 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
   resolve the Qt 6.11+ split repository layout on Windows; the pinned commit
   `4c759852b1108cc801d8e24979136b895b5155d4` adds it. Do not replace it with
   the release until a newer release contains the fix.
+- **CI pins the Linux runner to `ubuntu-24.04`.** The `ubuntu-latest` label
+  rolled to the 26.04 image, whose apt sources currently expose only the
+  Microsoft repository, so system packages cannot be installed. Move the pin
+  only after that image is fixed.
 - **CI uses MSVC on Windows.** The bash `configure` step puts MinGW first on
   `PATH`; the workflow sets up MSVC and passes `-DCMAKE_CXX_COMPILER=cl`.
   Keep both. The test step also prepends `$QTDIR/bin` to `PATH`; without it a
