@@ -28,7 +28,7 @@ public:
 } // namespace
 
 std::unique_ptr<VoiceEngine> create_voice_engine() {
-    // C02 replaces this with the WebRTC engine when HUGINN_VOICE_ENABLED is 1.
+    // The voice feature compiles webrtc_voice_engine.cpp instead of this file.
     return std::make_unique<NullVoiceEngine>();
 }
 

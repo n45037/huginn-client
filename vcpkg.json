@@ -16,7 +16,13 @@
     "voice": {
       "description": "Build the WebRTC voice engine",
       "dependencies": [
-        "webrtc"
+        {
+          "name": "webrtc",
+          "features": [
+            "alsa",
+            "pulseaudio"
+          ]
+        }
       ]
     }
   }

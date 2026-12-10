@@ -16,18 +16,22 @@
 
 cmake_minimum_required(VERSION 3.25)
 
+option(HUGINN_VOICE "Build the WebRTC voice engine" OFF)
+option(HUGINN_BUILD_TESTS "Build unit and integration tests" ON)
+
+# The vcpkg toolchain reads these before project() installs the manifest. The
+# voice feature pulls the pinned libwebrtc port; the default build stays light.
+# `ports/pffft` is an overlay for a dead upstream download, not a version bump.
+set(VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_SOURCE_DIR}/ports")
+if(HUGINN_VOICE)
+    list(APPEND VCPKG_MANIFEST_FEATURES "voice")
+endif()
+
 project(HuginnClient VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-option(HUGINN_VOICE "Build the WebRTC voice engine" OFF)
-option(HUGINN_BUILD_TESTS "Build unit and integration tests" ON)
-
-if(HUGINN_VOICE)
-    message(FATAL_ERROR "The WebRTC voice engine is added in C02; build with -DHUGINN_VOICE=OFF")
-endif()
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network Svg Test)
 find_package(tomlplusplus CONFIG REQUIRED)
@@ -49,13 +53,21 @@ target_compile_options(huginn-warnings INTERFACE
 )
 
 # Core: protocol, API, gateway, store, session, identity, and voice. It must
-# never include QtWidgets. Only build_info and the voice interface exist in C01.
-add_library(huginn-core STATIC
+# never include QtWidgets.
+set(HUGINN_CORE_SOURCES
     src/core/build_info.cpp
     src/core/build_info.h
-    src/core/voice/null_voice_engine.cpp
     src/core/voice/voice_engine.h
 )
+
+if(HUGINN_VOICE)
+    find_package(unofficial-webrtc CONFIG REQUIRED)
+    list(APPEND HUGINN_CORE_SOURCES src/core/voice/webrtc_voice_engine.cpp)
+else()
+    list(APPEND HUGINN_CORE_SOURCES src/core/voice/null_voice_engine.cpp)
+endif()
+
+add_library(huginn-core STATIC ${HUGINN_CORE_SOURCES})
 
 target_include_directories(huginn-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(huginn-core PUBLIC Qt6::Core PRIVATE huginn-warnings)
@@ -64,6 +76,10 @@ target_compile_definitions(huginn-core PUBLIC
     HUGINN_SPEC_VERSION="${HUGINN_SPEC_VERSION}"
     HUGINN_VOICE_ENABLED=$<BOOL:${HUGINN_VOICE}>
 )
+
+if(HUGINN_VOICE)
+    target_link_libraries(huginn-core PRIVATE unofficial::webrtc::webrtc)
+endif()
 
 # App support: startup, configuration, logging, crash handling, and paths.
 add_library(huginn-app-support STATIC
@@ -101,6 +117,7 @@ if(HUGINN_BUILD_TESTS)
         test_config
         test_crash_report
         test_logging
+        test_voice_engine
     )
     foreach(test_name IN LISTS HUGINN_UNIT_TESTS)
         add_executable(${test_name} tests/unit/${test_name}.cpp)
