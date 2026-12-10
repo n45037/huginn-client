@@ -12,18 +12,18 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
 - **Exact next task:** read the materialized `plans/05-connect.md`, then start
   C05 Task 1 (HTTP client and discovery).
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers (31 source files), layers, and clang-format pass.
+  - `make lint`: headers (53 source files), layers, and clang-format pass.
   - `make test`: 10 of 10 Qt Test targets pass, including the identity, vault,
     onboarding, and widget tests.
-  - `make docs-check`: 21 Markdown files, 76 links, 21 guide sections, protocol
+  - `make docs-check`: 23 Markdown files, 78 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
     protocol 1.0.0-rc.2.
 - **Voice build:** `make voice-check` configures, builds, links, and passes
-  5 of 5 tests. `test_voice_engine` runs in about 1.2 s offscreen, creates the
-  Core Audio device, and tears it down. `./build/voice/huginn-client` reports
-  `voice backend: webrtc available: true`.
+  10 of 10 tests, including the identity and widget tests. `test_voice_engine`
+  runs offscreen, creates the Core Audio device, and tears it down.
+  `./build/voice/huginn-client` reports `voice backend: webrtc available: true`.
 - **Voice build numbers (macOS arm64, Apple M1 Max):**
   - Cold dependency graph: about 8 min (3.8 min for the other 12 ports, 4.1 min
     for webrtc, 0.3 min for pffft/GN/Ninja). Includes downloads and both debug
