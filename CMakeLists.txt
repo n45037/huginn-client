@@ -40,6 +40,7 @@ find_package(unofficial-sodium CONFIG REQUIRED)
 # qtkeychain is not built through vcpkg: its port targets Qt 5. Pin the release
 # that supports Qt 6 and build a static library against our Qt.
 include(FetchContent)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(BUILD_WITH_QT6 ON CACHE BOOL "" FORCE)
 set(BUILD_TEST_APPLICATION OFF CACHE BOOL "" FORCE)
 set(BUILD_QTQUICK_DEMO OFF CACHE BOOL "" FORCE)
