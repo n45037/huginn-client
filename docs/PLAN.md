@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01 Foundation complete; C02 not started
+Status: C01 Foundation and C02 Voice stack spike complete; C03 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -48,7 +48,7 @@ later without a wire change.
 | UI | Qt 6.12 Widgets (Core, Gui, Widgets, Network, Svg, Test; DBus on Linux) |
 | Build | CMake 3.25+ with presets and Ninja |
 | Dependencies | vcpkg manifest mode |
-| Voice | libwebrtc through the vcpkg `webrtc` port, confirmed by C02 |
+| Voice | libwebrtc through the vcpkg `webrtc` port (ADR 0002) |
 | Keychain | qtkeychain built against Qt 6 from a pinned tag |
 | JSON | nlohmann/json |
 | Config | toml++ |
@@ -76,6 +76,14 @@ Pinned at C01:
 | nlohmann/json | 3.12.0#2 | vcpkg |
 | toml++ | 3.5.1 | vcpkg |
 | yaml-cpp | 0.9.0#1 | vcpkg |
+
+Pinned at C02:
+
+| Component | Version | Source |
+|---|---|---|
+| libwebrtc | port 2026-03-17#1, source `aa217206` | vcpkg `webrtc` port |
+| pffft | Chromium third_party `7048751` | project overlay `ports/pffft` |
+| NASM | 3.02 on macOS | Homebrew; required by the port |
 
 ## 4. Architecture
 
@@ -265,7 +273,8 @@ Details are in [`ui-design.md`](ui-design.md).
 - Per-user volume is local and saved in settings.
 - Device selection and a microphone test.
 - Sessions are never resumed; reconnect and join again.
-- The engine is chosen and frozen by C02. The fallback stack is
+- C02 selected and froze libwebrtc through the pinned vcpkg `webrtc` port; see
+  [ADR 0002](adr/0002-voice-stack.md). The fallback stack stays documented:
   libdatachannel with libopus, miniaudio, and webrtc-audio-processing.
 
 ## 11. Performance budget
@@ -329,7 +338,7 @@ map.
 | Chunk | Status | File |
 |---|---|---|
 | C01 Foundation | complete | `plans/01-foundation.md` |
-| C02 Voice stack spike | not started | `plans/02-voice-spike.md` |
+| C02 Voice stack spike | complete | `plans/02-voice-spike.md` |
 | C03 Design system and static shell | not started | `plans/03-shell.md` |
 | C04 Identity and onboarding | not started | `plans/04-identity.md` |
 | C05 Discovery, authentication, directory, Connect dialog | not started | `plans/05-connect.md` |
@@ -381,7 +390,7 @@ Rules:
 New ADRs live in `docs/adr/`:
 
 - 0001 — Qt 6 Widgets as the UI toolkit, with LGPL compliance (accepted, C01).
-- 0002 — Voice media stack (C02).
+- 0002 — Voice media stack: libwebrtc through vcpkg (accepted, C02).
 - 0003 — CMake, vcpkg manifest, and pinned Qt (accepted, C01).
 - 0004 — Threads and the session controller (C06).
 - 0005 — Cache schema and outbox (C07).
@@ -401,6 +410,12 @@ New ADRs live in `docs/adr/`:
   crash log, the null voice engine boundary, four Qt Test targets, CI on
   macOS/Linux/Windows, and the documentation, header, layer, and contract
   checks. ADR 0001 and ADR 0003 are accepted.
-- `make check` is green locally on macOS arm64 with 4 tests. CI has not been
-  observed on the hosted runners yet.
-- Next: C02 Task 1.
+- C02 is complete: the pinned vcpkg `webrtc` port builds on macOS arm64, the
+  `voice` feature selects the WebRTC engine, `test_voice_engine` proves the
+  factory and the default media stack, `ports/pffft` works around a dead
+  upstream download, and the manual three-platform `voice-spike` CI job is in
+  place. ADR 0002 is accepted.
+- `make check` is green locally on macOS arm64 with 5 tests (voice off);
+  `make voice-check` is green with 5 tests (voice on). Linux and Windows voice
+  numbers are pending the first manual CI run.
+- Next: C03 Task 1.

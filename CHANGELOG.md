@@ -35,6 +35,16 @@ No release has been tagged from this tree yet. The release process is in
 - CI for macOS, Linux, and Windows, plus documentation and pinned protocol
   contract jobs.
 - ADR 0001 (Qt 6 Widgets and LGPL) and ADR 0003 (CMake, vcpkg, pinned Qt).
+- C02 voice stack: `HUGINN_VOICE=ON` builds the pinned vcpkg libwebrtc port and
+  the `WebRtcVoiceEngine`, which creates a peer connection factory with the
+  default media stack (desktop audio device, echo cancellation, noise
+  suppression, gain control, Opus).
+- `test_voice_engine` covers both engine builds, including headless runs with
+  no audio device.
+- A manual three-platform `voice-spike` CI job records cold and warm build
+  time, installed size, and test results for the voice build.
+- ADR 0002 (libwebrtc through vcpkg) and the `ports/pffft` overlay for the
+  deactivated upstream download.
 
 ### Changed
 

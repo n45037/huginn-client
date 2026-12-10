@@ -1,7 +1,7 @@
 # Architecture decisions
 
-Status: bootstrap. No ADR is written yet. Each chunk writes the ADRs assigned
-below before or with the code it governs.
+Status: C01 and C02 decisions are accepted. Each chunk writes the ADRs
+assigned below before or with the code it governs.
 
 New ADRs start at 0001 in this repository. The retired GPUI client's ADRs are
 history and are not copied; they are reachable in the archived
@@ -10,7 +10,7 @@ history and are not copied; they are reachable in the archived
 | ADR | Title | Written in | Status |
 |---|---|---|---|
 | [0001](0001-qt-widgets.md) | Qt 6 Widgets as the UI toolkit, with LGPL compliance | C01 | accepted |
-| 0002 | Voice media stack (libwebrtc or libdatachannel) | C02 | not started |
+| [0002](0002-voice-stack.md) | Voice media stack: libwebrtc through vcpkg | C02 | accepted |
 | [0003](0003-build-toolchain.md) | CMake, vcpkg manifest, and pinned Qt | C01 | accepted |
 | 0004 | Threads and the session controller | C06 | not started |
 | 0005 | Cache schema and outbox | C07 | not started |

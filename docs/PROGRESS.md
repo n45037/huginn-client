@@ -1,50 +1,51 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C01 Foundation)
+Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C01 Foundation: CMake/Qt project,
-  application skeleton, config, logging, crash handling, null voice boundary,
-  tests, CI, scripts, and ADRs.
-- **Current chunk:** C01 — Foundation. **Status: complete.**
-- **Next chunk:** C02 — Voice stack spike.
-- **Exact next task:** materialize `plans/02-voice-spike.md` from the chunk
-  index in `docs/PLAN.md`, then C02 Task 1 — build the vcpkg `webrtc` port and
-  record cold and warm build times on the three platforms.
+- **Last session:** 2026-12-10 — completed C02 Voice stack spike: measured the
+  pinned vcpkg `webrtc` port, wired `HUGINN_VOICE=ON`, added the WebRTC engine
+  and its smoke test, added a pffft overlay for a dead upstream download, and
+  wrote ADR 0002 plus a manual three-platform voice-spike CI job.
+- **Current chunk:** C02 — Voice stack spike. **Status: complete.**
+- **Next chunk:** C03 — Design system and static shell.
+- **Exact next task:** materialize `plans/03-shell.md` from the chunk index in
+  `docs/PLAN.md`, then C03 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers, layers, and clang-format pass.
-  - `make test`: 4 of 4 Qt Test targets pass.
-  - `make docs-check`: 17 Markdown files, 69 links, 21 guide sections, protocol
+  - `make lint`: headers (31 source files), layers, and clang-format pass.
+  - `make test`: 5 of 5 Qt Test targets pass.
+  - `make docs-check`: 19 Markdown files, 71 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
-  - Contract check against the pinned protocol snapshot passes: `1.0.0-rc.2`,
-    99 golden, 94 invalid, 93 schemas covered.
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
     protocol 1.0.0-rc.2.
-  - Offscreen GUI smoke stayed alive for three seconds and created `crash.log`
-    with mode 0600 and a 0700 data directory.
-  - `clangd --check=src/ui/main_window.cpp` reports `All checks completed,
-    0 errors` against `build/dev/compile_commands.json`.
-- **CI:** `.github/workflows/ci.yml` is green on all three platforms for
-  commit `01b70c6` (run
-  [48610762991](https://github.com/n45037/huginn-client/actions/runs/48610762991)):
-  the three-platform `check` matrix, `docs`, and pinned `contract` jobs pass.
-  The first hosted runs exposed environment issues, now fixed: aqt 3.3.0
-  cannot resolve the Qt 6.11+ split repository layout, the protocol RC.2 tag
-  is not on GitHub, MinGW won the Windows compiler pick, the header scan walked
-  the downloaded `vcpkg/` tree, libsodium needs autotools on Linux and macOS,
-  and Windows tests need Qt's `bin` on `PATH`. GitHub Actions was degraded
-  during the first macOS attempt; the queued job was canceled and re-run after
-  recovery.
-- **Git:** C01 is committed and pushed. The repository is public at
+- **Voice build:** `make voice-check` configures, builds, links, and passes
+  5 of 5 tests. `test_voice_engine` runs in about 1.2 s offscreen, creates the
+  Core Audio device, and tears it down. `./build/voice/huginn-client` reports
+  `voice backend: webrtc available: true`.
+- **Voice build numbers (macOS arm64, Apple M1 Max):**
+  - Cold dependency graph: about 8 min (3.8 min for the other 12 ports, 4.1 min
+    for webrtc, 0.3 min for pffft/GN/Ninja). Includes downloads and both debug
+    and release configurations.
+  - Warm configure from the vcpkg binary cache: 7.8 s wall; 22 packages restored
+    in 3.7 s.
+  - `libwebrtc.a`: 15 MB release, 449 MB debug. Installed debug+release manifest
+    tree: 640 MB.
+  - `huginn-client` with voice: 76 MB debug; 23 MB release, 19 MB stripped.
+- **CI:** C01 is green on all three platforms for commit `01b70c6` (run
+  [48610762991](https://github.com/n45037/huginn-client/actions/runs/48610762991)).
+  The new `voice-spike` job is manual (`workflow_dispatch`) and has not run yet.
+  Linux and Windows voice numbers are recorded by that job. The normal `check`
+  job now installs `nasm`; this needs one hosted run to confirm no regression.
+- **Git:** C02 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 
 ### What works
 
 - **Build:** CMake 3.25 project with Qt 6.12.1 and vcpkg manifest mode,
   C++20, warnings as errors, and `CMakePresets.json` for dev/test/release.
-  `make dev`, `build`, `test`, `lint`, `check`, `docs-check`, `headers-check`,
-  `sync-spec`, and `spec-check` work.
+  `make dev`, `build`, `test`, `lint`, `check`, `voice-check`, `docs-check`,
+  `headers-check`, `sync-spec`, and `spec-check` work.
 - **Toolchain:** `scripts/bootstrap.sh` installs Qt 6.12.1 with aqtinstall and
   vcpkg at the pinned baseline. `scripts/sync-spec.sh` re-vendors the protocol
   snapshot and records its version and manifest hash.
@@ -67,34 +68,49 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
   the Windows unhandled-exception filter.
 - **Paths:** platform config and data locations with `HUGINN_*` overrides; the
   data directory is created owner-only on Unix.
-- **Voice boundary:** `VoiceEngine` interface and a null engine that reports
-  itself unavailable. CMake rejects `HUGINN_VOICE=ON` until C02.
+- **Voice boundary:** `VoiceEngine` interface with two build-time engines. The
+  default null engine reports itself unavailable. `HUGINN_VOICE=ON` compiles
+  `WebRtcVoiceEngine`, which owns a `webrtc::PeerConnectionFactoryInterface`
+  built with `EnableMediaWithDefaults` and reports `webrtc`.
+- **Voice build:** the vcpkg `voice` feature adds the pinned `webrtc` port
+  (2026-03-17#1) plus `alsa`/`pulseaudio` on Linux. `ports/pffft` serves the
+  pffft copy WebRTC builds because the upstream Bitbucket workspace was
+  deactivated (HTTP 410). The port exports `unofficial::webrtc::webrtc`,
+  `CHROMIUM`, `WEBRTC_INCLUDE_INTERNAL_AUDIO_DEVICE`, and the framework link
+  flags; the archive contains AEC/NS/AGC, Opus, and pffft.
 - **Tooling:** `make build` exports `build/dev/compile_commands.json`; the
-  committed `.clangd` points clangd at it, and a `clangd --check` of
-  `main_window.cpp` reports zero errors. `make tidy` runs clang-tidy over
-  `src` and `tests` with the committed `.clang-tidy` and reports zero
-  user-code warnings.
+  committed `.clangd` points clangd at it. `make tidy` uses the committed
+  `.clang-tidy` and is skipped when clang-tidy is missing.
 - **Checks:** `scripts/check_headers.py`, `check_layers.py`, and
-  `check_docs.py`, with the module boundary enforced and 26 source files
+  `check_docs.py`, with the module boundary enforced and 31 source files
   carrying the AGPL header.
 - **Tests:** build info, config/defaults/TOML/overrides/validation, log
-  redaction, and crash report formatting.
-- **Documents:** ADR 0001 (Qt 6 Widgets and LGPL) and ADR 0003 (CMake, vcpkg,
-  pinned Qt) accepted. PLAN, architecture, README, CHANGELOG, notices, and
-  this hand-off updated.
+  redaction, crash report formatting, and voice engine selection/creation.
+- **Documents:** ADR 0001 (Qt 6 Widgets and LGPL), ADR 0002 (libwebrtc through
+  vcpkg), and ADR 0003 (CMake, vcpkg, pinned Qt) accepted. PLAN, architecture,
+  README, CHANGELOG, notices, release notes, and this hand-off updated.
 
 ### What is stubbed or broken
 
-- **Voice is null.** C02 selects and proves libwebrtc before C10 wires it.
-  `make voice-check` fails by design with "added in C02".
+- **Voice is engine-only.** `WebRtcVoiceEngine` proves the stack; it has no
+  session, signaling, device lifecycle, or UI. C10 adds the engine behind the
+  same boundary, and C11 the user experience.
+- **Startup creates the engine eagerly.** `main.cpp` constructs the engine to
+  log the backend. C10 decides whether to keep that, make it lazy, or move it
+  to the session thread. It currently costs startup time and memory.
+- **libwebrtc log sink is temporary.** The engine sets `LS_WARNING` on the
+  global WebRTC logger. C10 must route WebRTC logs through the client sink with
+  redaction instead of changing the global level.
+- **Linux and Windows voice builds are unverified.** The manual `voice-spike`
+  workflow needs its first run. Linux audio backends need `libasound2-dev` and
+  `libpulse-dev`; all platforms need `nasm`.
 - **No protocol, network, store, identity, or session code.** C04–C09.
 - **No widget tests or screenshot baselines.** C03.
 - **No live suite.** `make live-test` fails by design until C05.
 - **No performance baseline.** `make perf` fails by design until C03.
-- **No packaging.** `make package` fails by design until C13.
+- **No packaging.** `make package` fails by design until C13. The release voice
+  binary is 23 MB unstripped and 19 MB stripped before Qt libraries.
 - **Config is read-only.** Saved settings and drafts arrive with the store.
-- **CI is green** on macOS, Linux, and Windows for commit `01b70c6`; see the
-  hand-off. Keep the environment fixes in place.
 - **Company name and domain:** `Huginn` / `huginn.dev` are placeholders in
   `main.cpp` and `paths`. Confirm before release so data paths do not move.
 - **Qt module set:** Qt 6.12.1 base includes Qt Svg and a large QML tree that
@@ -111,94 +127,112 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
   macOS/Linux.** Install them before the first configure or the port fails:
   `brew install autoconf autoconf-archive automake libtool` on macOS,
   `apt install autoconf autoconf-archive automake libtool` on Debian/Ubuntu.
-- **vcpkg baseline is pinned** to
-  `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0` in `vcpkg.json` and CI. Changing it
-  is a reviewed change; update the pins in PLAN, architecture, and notices.
-- **Qt uses the `signals` macro.** Never name a variable or parameter
-  `signals` in a Qt translation unit.
-- **C++ raw strings:** a pattern containing `)"` terminates `R"(...)"; use a
-  custom delimiter such as `R"re(...)re"` (fixed in `logging.cpp`).
+- **The `webrtc` port needs `nasm`.** It does not acquire it automatically on
+  macOS or Linux. `brew install nasm` / `apt install nasm`. Without it the port
+  stops with "Could not find nasm" after fetching webrtc.
+- **Linux voice also needs the audio headers.** `apt install libasound2-dev
+  libpulse-dev`; otherwise the `alsa`/`pulseaudio` features fail.
+- **The upstream `pffft` download is dead.** `bitbucket.org/jpommier/pffft`
+  returns HTTP 410 because the workspace was deactivated in December 2026. The
+  project overlay `ports/pffft` serves the Chromium third_party copy at the
+  revision the webrtc port pins, by downloading stable Gitiles blobs and
+  decoding them with `${PYTHON3}`. Do not switch to Gitiles `+archive`
+  tarballs: they are regenerated per request and have no stable SHA-512. Remove
+  the overlay only when a newer vcpkg baseline fixes the port.
+- **The overlay and manifest feature are set from CMake.** `CMakeLists.txt`
+  sets `VCPKG_OVERLAY_PORTS` and appends `voice` to `VCPKG_MANIFEST_FEATURES`
+  before `project()`. Do not move these after `project()` or vcpkg ignores
+  them. Do not remove `alsa`/`pulseaudio` from the `webrtc` features in
+  `vcpkg.json`; they are inert on macOS/Windows and required on Linux.
+- **The voice build is expensive and large.** vcpkg builds debug and release;
+  `libwebrtc.a` is 449 MB debug and 15 MB release, and the installed manifest
+  tree is 640 MB. The binary cache makes a fresh configure take seconds. Never
+  commit `build/`, `external/`, or `vcpkg_installed`.
+- **WebRTC logging is chatty at info level.** `test_voice_engine` and the app
+  would print ADM/APM construction details. The engine currently sets
+  `webrtc::LS_WARNING` globally; C10 replaces this with the client log sink.
+- **macOS teardown prints `semaphore_destroy() error: 4`.** It comes from
+  libwebrtc's `AudioDeviceMac` destructor when the factory is released, not from
+  client code. The test still passes; do not chase it. It is at error severity,
+  so the warning filter does not hide it.
+- **The `voice-spike` CI job is manual and untested.** It runs on
+  `workflow_dispatch` only, has a 240-minute timeout, caches the vcpkg binary
+  cache, and prints configure/build time and sizes to the job summary. Run it
+  from the Actions tab or `gh workflow run CI` after the first push.
 - **clang-format is a Homebrew LLVM tool on macOS,** not part of Xcode.
-  `make lint` skips the check when it is missing; CI installs it with the
-  runner image.
-- **Offscreen Qt logs a font-family warning** on macOS
-  (`Sans Serif` alias). It is cosmetic; C03 sets the real font stack.
-- **Do not build Qt through vcpkg.** The `qtkeychain` port uses Qt 5; build
-  qtkeychain from source against Qt 6 in C04.
-- **`HUGINN_VOICE=ON` is rejected by CMake.** Do not remove the guard without
-  C02's ADR and a working engine.
+  `make lint` skips the check when it is missing.
+- **Offscreen Qt logs a font-family warning** on macOS (`Sans Serif` alias). It
+  is cosmetic; C03 sets the real font stack.
 - **`spec/` is a vendored snapshot.** Never hand-edit it. `make sync-spec`
   expects a built snapshot from `huginn-protocol`.
-- **The contract checker is vendored in `tools/contract`.** The protocol
-  RC.2 tag and its source commit exist only in the local `huginn-protocol`
-  checkout, not on GitHub, so CI cannot check them out. `make spec-check` runs
-  the vendored checker; update it only from the protocol repository and keep
-  the protocol license header.
-- **`aqtinstall` is pinned to an upstream commit.** Release 3.3.0 cannot
-  resolve the Qt 6.11+ split repository layout on Windows; the pinned commit
-  `4c759852b1108cc801d8e24979136b895b5155d4` adds it. Do not replace it with
-  the release until a newer release contains the fix.
+- **The contract checker is vendored in `tools/contract`.** The protocol RC.2
+  tag and its source commit exist only in the local `huginn-protocol` checkout,
+  not on GitHub, so CI cannot check them out. `make spec-check` runs the
+  vendored checker; update it only from the protocol repository and keep the
+  protocol license header.
+- **`aqtinstall` is pinned to an upstream commit.** Release 3.3.0 cannot resolve
+  the Qt 6.11+ split repository layout on Windows; the pinned commit
+  `4c759852b1108cc801d8e24979136b895b5155d4` adds it.
 - **CI pins the Linux runner to `ubuntu-24.04`.** The `ubuntu-latest` label
   rolled to the 26.04 image, whose apt sources currently expose only the
-  Microsoft repository, so system packages cannot be installed. Move the pin
-  only after that image is fixed.
+  Microsoft repository.
 - **CI uses MSVC on Windows.** The bash `configure` step puts MinGW first on
   `PATH`; the workflow sets up MSVC and passes `-DCMAKE_CXX_COMPILER=cl`.
-  Keep both. The test step also prepends `$QTDIR/bin` to `PATH`; without it a
-  missing Qt DLL opens a modal Windows error dialog and hangs CTest. The test
-  step has a five-minute timeout as a guard.
-- **clangd reads `build/dev/compile_commands.json`.** The Makefile and the
-  `dev` preset export it, and the committed `.clangd` points at it. Rerun
-  `make build` after changing dependencies. clangd diagnostics are a
-  convenience; `make check` is the gate.
-- **Tool directories are skipped by the checks.** `.qt/` and `vcpkg/` are
-  downloaded into the workspace in CI; `check_headers.py` and `check_docs.py`
-  skip them. Do not scan them.
-- **The protocol RC.2 tag is local-only.** Pushing `spec-v1.0.0-rc.2` is a
-  protocol-repository release action; this client pins the snapshot and the
-  vendored checker instead.
+  The test step prepends `$QTDIR/bin` to `PATH`; without it a missing Qt DLL
+  opens a modal dialog and hangs CTest.
+- **clangd reads `build/dev/compile_commands.json`.** Rerun `make build` after
+  changing dependencies.
+- **Tool directories are skipped by the checks.** `.qt/`, `external/`, `build/`,
+  and `spec/` are skipped by the header, layer, and docs checks.
+- **The protocol RC.2 tag is local-only.** Pushing it is a protocol-repository
+  release action; this client pins the snapshot and the vendored checker.
 - **The old client is archived.** Do not open sessions in `../client-gpui`.
 
 ### Commands
 
 ```bash
 ./scripts/bootstrap.sh          # one-time Qt + vcpkg setup
-make dev                        # build and run
+make dev                        # build and run (null voice)
 make build
 make test
 make lint
-make check
+make check                      # voice off
+make voice-check                # voice on: configures and builds libwebrtc
 make docs-check
 make headers-check
 make spec-check
 make sync-spec
-make voice-check                # fails until C02, by design
-make perf                       # fails until C03, by design
 make live-test                  # fails until C05, by design
+make perf                       # fails until C03, by design
 make package                    # fails until C13, by design
 ```
 
-Direct:
+The first `make voice-check` needs `nasm` and the audio headers on Linux. It
+downloads and builds libwebrtc; later runs use the vcpkg binary cache.
+
+Direct voice build:
 
 ```bash
 export QTDIR="$HOME/.huginn/qt/6.12.1/macos"
 export VCPKG_ROOT="$PWD/external/vcpkg"
-cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+cmake -S . -B build/voice -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_PREFIX_PATH="$QTDIR" \
   -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build build/dev
-ctest --test-dir build/dev --output-on-failure
-./build/dev/huginn-client --version
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DHUGINN_VOICE=ON
+cmake --build build/voice
+ctest --test-dir build/voice --output-on-failure
+./build/voice/huginn-client --version
 ```
 
 ### Open questions and gaps
 
-- C02 must confirm the vcpkg `webrtc` port on all three platforms: export set,
-  desktop audio device module, echo and noise processing, build time, and
-  archive size. If it fails, fall back to libdatachannel and re-plan C10/C11.
-- CI needs its first observed run. Watch the Qt install step, the vcpkg cache,
-  the Linux runtime libraries, and the Windows Ninja setup.
+- Record the Linux and Windows voice numbers from the first manual
+  `voice-spike` run in ADR 0002 and this file.
+- Decide in C10 whether the media engine is created at startup, on first voice
+  join, or on the session thread, and where WebRTC logs go.
+- The monolithic libwebrtc archive still contains video codecs that 0.1.0 does
+  not use. C13 measures the packaged archive against the 60 MB budget.
 - Confirm the organization name and domain (`Huginn` / `huginn.dev`) so
   `QStandardPaths` locations are stable before the first release.
 - Choose whether the first release signs builds; the current plan is unsigned
@@ -207,8 +241,8 @@ ctest --test-dir build/dev --output-on-failure
   uses an in-application shortcut only.
 - Cross-repo follow-up: `protocol/docs/media.md` section 6.1 names webrtc-rs
   0.21 for the release-candidate media validation. Generalize it to "the
-  reference client's WebRTC stack" after C02; this changes a released snapshot
-  and needs a new candidate tag.
+  reference client's WebRTC stack"; this changes a released snapshot and needs
+  a new candidate tag.
 - Cross-repo follow-up: `protocol`, `nest`, and `flock` still describe the
   client as the Rust/GPUI application in a few places.
 - `protocol`, `nest`, and `flock` have local commits not pushed to GitHub
@@ -218,19 +252,19 @@ ctest --test-dir build/dev --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C01 commit, origin on GitHub |
+| Git repository | `main`, C02 commit, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
 | Config | TOML + environment overrides, validation |
-| Logging | stderr with redaction |
+| Logging | stderr with redaction; WebRTC logs at warning until C10 |
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
-| Voice | interface + null engine; real stack in C02 |
-| Tests | 4 unit targets, CTest, offscreen |
-| CI | three-platform check, docs, contract; not yet observed |
-| Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0003 |
-| Current chunk | C01 complete |
-| Next | C02 |
+| Voice | interface + null engine + libwebrtc engine behind `HUGINN_VOICE` |
+| Tests | 5 unit targets, CTest, offscreen; voice test covers both engines |
+| CI | three-platform check, docs, contract; manual voice-spike job |
+| Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
+| Current chunk | C02 complete |
+| Next | C03 |
 
 ## Chunk status
 
@@ -238,7 +272,7 @@ ctest --test-dir build/dev --output-on-failure
 |---|---|---|
 | Session 1 bootstrap | complete | `68caece` |
 | C01 Foundation | complete | C01 commit |
-| C02 Voice stack spike | not started | — |
+| C02 Voice stack spike | complete | C02 commit |
 | C03 Design system and static shell | not started | — |
 | C04 Identity and onboarding | not started | — |
 | C05 Discovery, authentication, directory, Connect dialog | not started | — |
@@ -253,6 +287,27 @@ ctest --test-dir build/dev --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C02 Voice stack spike
+- Built the pinned vcpkg `webrtc` port (2026-03-17#1) on macOS arm64: about
+  8 min cold for the whole graph, 4.1 min for webrtc, 7.8 s warm from the
+  binary cache.
+- Added `ports/pffft` after the upstream Bitbucket workspace returned HTTP 410;
+  it downloads stable Chromium Gitiles blobs by SHA-512 and decodes them with
+  Python. No port version changed.
+- Wired `HUGINN_VOICE=ON` through `VCPKG_MANIFEST_FEATURES` and
+  `VCPKG_OVERLAY_PORTS`, enabled the `alsa`/`pulseaudio` Linux backends, and
+  linked `unofficial::webrtc::webrtc`.
+- Added `WebRtcVoiceEngine`: peer connection factory, default media stack,
+  signaling/worker threads, and quiet-by-default WebRTC logging.
+- Added `test_voice_engine` for both engine builds; it passes headless and
+  creates/tears down the Core Audio device.
+- Added a manual three-platform `voice-spike` CI job with binary caching and
+  size/time summaries. Not yet run on the hosted runners.
+- Wrote ADR 0002 and updated PLAN, architecture, README, CHANGELOG,
+  THIRD_PARTY_NOTICES, and this hand-off.
+- Verified `make check`, `make voice-check`, `make docs-check`, both
+  `--version` outputs, and an offscreen start of the voice build.
 
 ### 2026-12-10 — C01 Foundation
 - Added the CMake 3.25 project, `CMakePresets.json`, vcpkg manifest at baseline

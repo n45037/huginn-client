@@ -10,16 +10,17 @@ implements that contract; it does not define it.
 
 ## Status
 
-C01 Foundation is complete against protocol `1.0.0-rc.2`. The repository builds
-a C++20/Qt 6.12 application with the placeholder window, `--version`/`--help`,
-TOML configuration with environment overrides, stderr logging with secret
-redaction, a crash log, the null voice-engine boundary, four Qt Test targets,
-and CI on macOS, Linux, and Windows. ADR 0001 and ADR 0003 record the toolkit
-and build decisions.
+C01 Foundation and C02 Voice stack spike are complete against protocol
+`1.0.0-rc.2`. The repository builds a C++20/Qt 6.12 application with the
+placeholder window, `--version`/`--help`, TOML configuration with environment
+overrides, stderr logging with secret redaction, a crash log, five Qt Test
+targets, and CI on macOS, Linux, and Windows. `HUGINN_VOICE=ON` adds the pinned
+libwebrtc engine; the default build stays light with the null engine. ADR 0001,
+ADR 0002, and ADR 0003 record the toolkit, voice, and build decisions.
 
-C02 proves the WebRTC voice stack. The protocol, network, store, identity, chat,
-and real voice code follow in C04–C11. See [`docs/PLAN.md`](docs/PLAN.md) for the
-chunk index and [`docs/PROGRESS.md`](docs/PROGRESS.md) for the exact next task.
+The protocol, network, store, identity, chat, and voice session code follow in
+C04–C11. See [`docs/PLAN.md`](docs/PLAN.md) for the chunk index and
+[`docs/PROGRESS.md`](docs/PROGRESS.md) for the exact next task.
 
 The retired Rust/GPUI client is archived at
 [`huginn-client-gpui`](https://github.com/n45037/huginn-client-gpui). Nothing in
@@ -47,7 +48,10 @@ once, camera video, screen sharing, direct messages, mobile, and web.
 - vcpkg for libsodium, sqlite3, nlohmann-json, tomlplusplus, and yaml-cpp.
 - On macOS and Linux, `autoconf`, `automake`, and `libtool` for the libsodium
   port.
-- A voice build also needs the vcpkg `webrtc` port and its toolchain (C02).
+- A voice build (`HUGINN_VOICE=ON`) also needs `nasm`, the vcpkg `webrtc`
+  port, and on Linux the ALSA and PulseAudio development headers
+  (`libasound2-dev`, `libpulse-dev`). The first build compiles libwebrtc and is
+  slow; later builds use the vcpkg binary cache.
 
 Run `./scripts/bootstrap.sh` once to install Qt and vcpkg into known locations
 (`~/.huginn/qt` and `external/vcpkg`). The Makefile and presets assume that

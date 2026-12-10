@@ -1,9 +1,9 @@
 # Architecture
 
-Status: C01 Foundation complete. The build, the application skeleton,
-configuration, logging, crash handling, the null voice boundary, and the test
-and CI harness exist. Protocol, network, store, and voice code arrive in later
-chunks.
+Status: C01 Foundation and C02 Voice stack spike complete. The build, the
+application skeleton, configuration, logging, crash handling, the voice engine
+boundary with a real libwebrtc backend, and the test and CI harness exist.
+Protocol, network, store, and voice session code arrive in later chunks.
 
 ## Goals
 
@@ -24,8 +24,12 @@ chunks.
 - vcpkg manifest mode at baseline
   `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0`. Base dependencies: libsodium
   1.0.22, SQLite 3.55.0, nlohmann/json 3.12.0, toml++ 3.5.1, yaml-cpp 0.9.0.
-- The `voice` feature declares libwebrtc but CMake rejects it until C02. This
-  prevents a build that silently ships a null engine.
+- The `voice` feature adds the pinned `webrtc` port (2026-03-17#1) and the
+  `alsa`/`pulseaudio` audio backends on Linux. `HUGINN_VOICE=ON` compiles the
+  WebRTC engine; the default `OFF` build stays light and uses the null engine.
+- `ports/pffft` is a project overlay for a dead upstream download, not a
+  version bump. It serves the pffft copy that WebRTC builds, pinned by SHA-512.
+  See [ADR 0002](adr/0002-voice-stack.md).
 - `HUGINN_CLIENT_VERSION` and `HUGINN_SPEC_VERSION` are compile definitions.
   The spec version is read from `SPEC_VERSION` and validated at configure time.
 - Tests are CTest targets using Qt Test and run with
@@ -201,27 +205,29 @@ where the compact chat line style or the two-line tree row requires it.
 - Live tests: a disposable nest and flock from the sibling checkouts.
 
 C01 creates the harness and four unit targets: `test_build_info`,
-`test_config`, `test_logging`, and `test_crash_report`. Later chunks add
-targets to the same CTest run.
+`test_config`, `test_logging`, and `test_crash_report`. C02 adds
+`test_voice_engine`, which checks the null or WebRTC engine according to the
+build feature. Later chunks add targets to the same CTest run.
 
-## Implemented at C01
+## Implemented at C02
 
 ```text
 src/core/build_info.*          client, Qt, and protocol versions
-src/core/voice/*               VoiceEngine boundary and null implementation
+src/core/voice/*               VoiceEngine boundary, null engine, WebRTC engine
 src/app/config.*               TOML + HUGINN_* overrides with validation
 src/app/logging.*              stderr handler and secret redaction
 src/app/crash_handler.*        crash log with version, time, and signal
 src/app/paths.*                platform config and data paths, 0700 data dir
 src/app/main.cpp               argument handling, startup, wiring
 src/ui/main_window.*           placeholder window and About box
-tests/unit/*                   four Qt Test targets
+tests/unit/*                   five Qt Test targets
+ports/pffft/*                  pffft overlay pinned to the WebRTC Chromium copy
 scripts/*                      bootstrap, spec sync, docs/header/layer checks
-.github/workflows/ci.yml       three-platform check, docs, and contract jobs
+.github/workflows/ci.yml       check, docs, contract, and voice-spike jobs
 ```
 
-The network, protocol, store, session, identity, and real voice code are not
-present yet.
+The network, protocol, store, session, identity, and voice session code are not
+present yet. `HUGINN_VOICE=ON` proves the media stack; C10 builds the session.
 
 ## Cross-repo contracts
 
