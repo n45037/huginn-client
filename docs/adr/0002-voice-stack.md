@@ -86,15 +86,15 @@ libdatachannel stack named in `docs/PLAN.md`.
 | `huginn-client`, `HUGINN_VOICE=ON`, debug | 76 MB |
 | `huginn-client`, `HUGINN_VOICE=ON`, release | 23 MB unstripped, 19 MB stripped |
 | `test_voice_engine`, voice build | passes in 1.2 s offscreen; the factory creates and tears down the Core Audio device |
-| Linux x64 cold configure and dependencies, GitHub Actions | 37m23s; app build 24s; compiles and links with GCC; test aborts in the PulseAudio ADM, fixed by the ALSA-only feature |
-| Linux x64 warm configure, GitHub Actions | rebuilt in 36m because `run-vcpkg` set `VCPKG_BINARY_SOURCES=clear;x-gha`; the job now points vcpkg at the filesystem cache |
-| Windows x64, GitHub Actions | cold configure still running at hand-off |
+| Linux x64, GitHub Actions | cold configure and dependencies 1494 s; app build 52 s; warm configure 7 s; 10/10 tests; installed tree 1.1 GB; `libwebrtc.a` 27 MB release, 764 MB debug |
+| macOS arm64, GitHub Actions | cold configure and dependencies 768 s; app build 12 s; warm configure 8 s; 10/10 tests; installed tree 636 MB; `libwebrtc.a` 15 MB release, 446 MB debug |
+| Windows x64, GitHub Actions | still running at hand-off |
 
-Cold numbers include source downloads on the development machine and both
-debug and release configurations, which vcpkg builds by default. Linux and
-Windows record their numbers in the manual `voice-spike` workflow. The third
-hosted dispatch proved the Linux compile and link; its warm, test, and size
-steps and the Windows build were still running when this ADR was committed.
+Cold numbers include source downloads and both debug and release
+configurations, which vcpkg builds by default. The hosted runs use the filesystem
+vcpkg cache, so the warm configure is seconds. The Linux test failure in the
+PulseAudio ADM is fixed by the ALSA-only feature; the Windows number is filled in
+by the same manual job once it completes.
 
 ## Alternatives considered
 

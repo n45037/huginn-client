@@ -43,36 +43,18 @@ Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
   qtkeychain 0.18.0 build and `libsecret-1-dev` on Linux. The latest validated
   full run is
   [48642119633](https://github.com/n45037/huginn-client/actions/runs/48642119633).
-- **Voice-spike CI is not green yet.** The manual `voice-spike` job
-  (`workflow_dispatch`) needs its first successful hosted run:
-  - The first dispatch was cancelled by a concurrent push because the old
-    concurrency group ignored the event type. The group is now
-    `ci-<ref>-<event>` so manual runs survive pushes.
-  - The second dispatch (run
-    [48622244104](https://github.com/n45037/huginn-client/actions/runs/48622244104))
-    failed the Linux configure: `libxcrypt` needs `ltdl` headers. The workflow
-    now installs `libltdl-dev`.
-  - The third dispatch (run
-    [48625486359](https://github.com/n45037/huginn-client/actions/runs/48625486359))
-    passed the Ubuntu cold configure and dependency install in 37m23s and the
-    app build in 24s. That proves `webrtc_voice_engine.cpp` compiles and links
-    with GCC and the Linux audio dependencies. At hand-off the Ubuntu warm
-    configure, tests, and sizes were still running; Windows was still in its
-    cold configure; the macOS job was cancelled in the queue. Numbers are not
-    in ADR 0002 yet.
-  - The Ubuntu warm configure rebuilt for 36 minutes because `run-vcpkg`
-    exports `VCPKG_BINARY_SOURCES=clear;x-gha`, which bypasses the filesystem
-    cache. The voice job now sets `VCPKG_BINARY_SOURCES` to the filesystem cache
-    on every configure step.
-  - `test_voice_engine` aborted on the headless runner in the PulseAudio ADM
-    (`audio_device_pulse_linux.cc`, thread check). The `voice` feature now
-    enables ALSA only; PulseAudio and PipeWire go through the ALSA plugin.
-  - The Linux test failure was the PulseAudio ADM aborting on a headless runner.
-    The `voice` feature now enables ALSA only and the CI job uses the filesystem
-    vcpkg cache. A fresh manual run
-    ([48643630296](https://github.com/n45037/huginn-client/actions/runs/48643630296))
-    is queued to verify both fixes and record the numbers. Until it is green,
-    treat the hosted Linux and Windows voice builds as partially verified.
+- **Voice-spike CI:** the manual run
+  [48643630296](https://github.com/n45037/huginn-client/actions/runs/48643630296)
+  is green on Ubuntu and macOS; Windows was still running at hand-off.
+  - Ubuntu x64: cold configure and dependencies 1494 s, app build 52 s, warm
+    configure 7 s, 10/10 tests; installed tree 1.1 GB, `libwebrtc.a` 27 MB
+    release / 764 MB debug.
+  - macOS arm64: cold 768 s, build 12 s, warm 8 s, 10/10 tests; installed tree
+    636 MB, `libwebrtc.a` 15 MB release / 446 MB debug.
+  - Fixes that made this pass: `libltdl-dev` on Linux, ALSA-only (the PulseAudio
+    ADM aborted on a headless runner), and the filesystem vcpkg binary cache
+    (`run-vcpkg` had exported `VCPKG_BINARY_SOURCES=clear;x-gha`).
+  - Record the Windows numbers in ADR 0002 when that job finishes.
 - **Git:** C02 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 

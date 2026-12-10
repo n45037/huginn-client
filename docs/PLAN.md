@@ -307,8 +307,10 @@ Details are in [`performance.md`](performance.md).
 
 C01 provides the unit harness; C02 adds the voice engine test; C03 adds the
 offscreen widget test with per-platform screenshot baselines and the startup
-probe. `docs/architecture.md` records the module boundaries that the loopback,
-widget, live, and security tests will use.
+probe; C04 adds the identity, vault, manager, and onboarding tests; C05 adds
+the loopback fake nest/flock and the discovery, auth, flock, and Connect dialog
+tests. `docs/architecture.md` records the module boundaries that the loopback,
+widget, live, and security tests use.
 
 ## 13. Third-party client guide
 
