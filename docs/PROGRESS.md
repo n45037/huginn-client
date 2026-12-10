@@ -16,7 +16,7 @@ Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
   - `make lint`: headers (72 source files), layers, and clang-format pass.
   - `make test`: 14 of 14 Qt Test targets pass, including discovery, auth,
     flock, identity, vault, onboarding, connect dialog, and widget tests.
-  - `make docs-check`: 23 Markdown files, 78 links, 21 guide sections, protocol
+  - `make docs-check`: 23 Markdown files, 76 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
@@ -40,9 +40,9 @@ Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
   [48622140883](https://github.com/n45037/huginn-client/actions/runs/48622140883)
   is green on macOS, Linux, and Windows.
 - The C03 and C04 push runs are green on all three platforms, including the
-  qtkeychain 0.18.0 build and `libsecret-1-dev` on Linux. The latest validated
-  full run is
-  [48642119633](https://github.com/n45037/huginn-client/actions/runs/48642119633).
+  qtkeychain 0.18.0 build and `libsecret-1-dev` on Linux. The C05 push run
+  [48647198980](https://github.com/n45037/huginn-client/actions/runs/48647198980)
+  is green on macOS, Linux, and Windows with 14 tests.
 - **Voice-spike CI:** the manual run
   [48643630296](https://github.com/n45037/huginn-client/actions/runs/48643630296)
   is green on Ubuntu and macOS; Windows was still running at hand-off.
