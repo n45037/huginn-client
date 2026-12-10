@@ -1,0 +1,283 @@
+// Huginn Client — the native, TeamSpeak-style desktop client for the Huginn network.
+// Copyright (C) 2026 Artemii Fedotov (n45037)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "model/shell_state.h"
+#include "ui/main_window.h"
+#include "ui/theme.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QImage>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QTest>
+#include <QTextBrowser>
+#include <QTreeWidget>
+
+namespace {
+
+#if defined(Q_OS_MACOS)
+constexpr const char* kBaselinePlatform = "macos";
+#elif defined(Q_OS_WIN)
+constexpr const char* kBaselinePlatform = "windows";
+#else
+constexpr const char* kBaselinePlatform = "linux";
+#endif
+
+using huginn::model::ChannelRow;
+using huginn::model::ChatTabRow;
+using huginn::model::ConnectionState;
+using huginn::model::MessageRow;
+using huginn::model::RoomRow;
+using huginn::model::ShellState;
+using huginn::model::VoiceParticipantRow;
+
+ShellState connectedState() {
+    ShellState state;
+    state.connection = ConnectionState::Online;
+    state.nestName = QStringLiteral("Test Nest");
+    state.userName = QStringLiteral("Ada");
+    state.onlineCount = 12;
+    state.latencyMs = 43;
+
+    RoomRow general;
+    general.name = QStringLiteral("General");
+    ChannelRow text;
+    text.name = QStringLiteral("# general");
+    text.topic = QStringLiteral("Everything and anything");
+    text.unreadCount = 3;
+    text.mentioned = true;
+    general.channels.append(text);
+    ChannelRow offTopic;
+    offTopic.name = QStringLiteral("# off-topic");
+    general.channels.append(offTopic);
+
+    RoomRow voice;
+    voice.name = QStringLiteral("Voice");
+    ChannelRow lounge;
+    lounge.name = QStringLiteral("Lounge");
+    lounge.voice = true;
+    lounge.participants.append(VoiceParticipantRow{QStringLiteral("Ada"), false, false, true});
+    lounge.participants.append(VoiceParticipantRow{QStringLiteral("Ben"), true, false, false});
+    voice.channels.append(lounge);
+
+    state.rooms = {general, voice};
+    state.tabs = {ChatTabRow{QStringLiteral("# general"), 3, true}};
+    state.messages = {
+        MessageRow{QStringLiteral("[12:04]"), QStringLiteral("Ada"),
+                   QStringLiteral("Welcome to the test nest.")},
+        MessageRow{QStringLiteral("[12:05]"), QStringLiteral("Ben"),
+                   QStringLiteral("This shell renders without any network access.")},
+    };
+    state.voiceChannelName = QStringLiteral("Lounge");
+    state.voiceParticipantCount = 2;
+    return state;
+}
+
+ShellState reconnectingState() {
+    ShellState state = connectedState();
+    state.connection = ConnectionState::Reconnecting;
+    state.reconnectSeconds = 5;
+    state.errorText = QStringLiteral("Connection lost. Reconnecting in 5s…");
+    return state;
+}
+
+QString baselinePath(const QString& name) {
+    return QStringLiteral(HUGINN_TEST_SOURCE_DIR) + QStringLiteral("/baselines/") +
+           QString::fromUtf8(kBaselinePlatform) + QStringLiteral("/") + name +
+           QStringLiteral(".png");
+}
+
+void compareOrUpdate(QWidget& window, const QString& name) {
+    const QString path = baselinePath(name);
+    const QImage actual = window.grab().toImage();
+    if (qEnvironmentVariableIsSet("HUGINN_UPDATE_BASELINES")) {
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QVERIFY2(actual.save(path), qPrintable(QStringLiteral("could not save ") + path));
+        return;
+    }
+
+    const QImage expected(path);
+    if (expected.isNull()) {
+        QSKIP(qPrintable(QStringLiteral("missing baseline ") + path +
+                         QStringLiteral("; rerun with HUGINN_UPDATE_BASELINES=1")));
+    }
+    QCOMPARE(actual.size(), expected.size());
+
+    qint64 differing = 0;
+    for (int y = 0; y < actual.height(); ++y) {
+        const auto* left = reinterpret_cast<const QRgb*>(actual.constScanLine(y));
+        const auto* right = reinterpret_cast<const QRgb*>(expected.constScanLine(y));
+        for (int x = 0; x < actual.width(); ++x) {
+            const int dr = qAbs(qRed(left[x]) - qRed(right[x]));
+            const int dg = qAbs(qGreen(left[x]) - qGreen(right[x]));
+            const int db = qAbs(qBlue(left[x]) - qBlue(right[x]));
+            if (qMax(dr, qMax(dg, db)) > 8) {
+                ++differing;
+            }
+        }
+    }
+
+    const double ratio = static_cast<double>(differing) / (actual.width() * actual.height());
+    if (ratio > 0.002) {
+        QString outputDir = qEnvironmentVariable("HUGINN_SCREENSHOT_OUTPUT");
+        if (outputDir.isEmpty()) {
+            outputDir = QDir::tempPath();
+        }
+        QDir().mkpath(outputDir);
+        const QString actualPath =
+            outputDir + QStringLiteral("/huginn-shot-") + name + QStringLiteral(".png");
+        actual.save(actualPath);
+        QFAIL(qPrintable(QStringLiteral("%1 differs from baseline: %2 px; actual saved to %3")
+                             .arg(name)
+                             .arg(differing)
+                             .arg(actualPath)));
+    }
+}
+
+} // namespace
+
+class MainWindowTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void disconnectedShell();
+    void connectedShell();
+    void reconnectingShell();
+    void screenshots_data();
+    void screenshots();
+};
+
+void MainWindowTest::initTestCase() {
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+}
+
+void MainWindowTest::disconnectedShell() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    MainWindow window(QStringLiteral("about"));
+    window.show();
+    QCoreApplication::processEvents();
+
+    QCOMPARE(window.windowTitle(), QStringLiteral("Huginn"));
+    auto* prompt = window.findChild<QLabel*>(QStringLiteral("connectionPrompt"));
+    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("channelTree"));
+    auto* composer = window.findChild<QPlainTextEdit*>(QStringLiteral("composer"));
+    auto* send = window.findChild<QPushButton*>(QStringLiteral("sendButton"));
+    QVERIFY(prompt != nullptr);
+    QVERIFY(tree != nullptr);
+    QVERIFY(prompt->isVisible());
+    QVERIFY(!tree->isVisible());
+    QVERIFY(!composer->isEnabled());
+    QVERIFY(!send->isEnabled());
+
+    auto* state = window.findChild<QLabel*>(QStringLiteral("connectionStateLabel"));
+    QVERIFY(state != nullptr);
+    QCOMPARE(state->text(), QStringLiteral("Not connected"));
+
+    auto* welcome = window.findChild<QLabel*>(QStringLiteral("welcomeText"));
+    QVERIFY(welcome != nullptr);
+    QVERIFY(welcome->text().contains(QStringLiteral("Connect to a nest")));
+}
+
+void MainWindowTest::connectedShell() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    MainWindow window(QStringLiteral("about"));
+    window.setShellState(connectedState());
+    window.show();
+    QCoreApplication::processEvents();
+
+    QCOMPARE(window.windowTitle(), QStringLiteral("Huginn — Test Nest"));
+    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("channelTree"));
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("mainTabs"));
+    auto* chat = window.findChild<QTextBrowser*>(QStringLiteral("chatView"));
+    auto* composer = window.findChild<QPlainTextEdit*>(QStringLiteral("composer"));
+    auto* voice = window.findChild<QLabel*>(QStringLiteral("voiceLabel"));
+    auto* online = window.findChild<QLabel*>(QStringLiteral("onlineLabel"));
+    auto* latency = window.findChild<QLabel*>(QStringLiteral("latencyLabel"));
+    auto* user = window.findChild<QLabel*>(QStringLiteral("userLabel"));
+
+    QVERIFY(tree);
+    QVERIFY(tabs);
+    QVERIFY(chat);
+    QVERIFY(composer);
+    QVERIFY(voice);
+    QVERIFY(online);
+    QVERIFY(latency);
+    QVERIFY(user);
+    QVERIFY(tree->isVisible());
+    QCOMPARE(tree->topLevelItemCount(), 2);
+    QVERIFY(tree->topLevelItem(0)->childCount() == 2);
+    QCOMPARE(tabs->count(), 2);
+    QCOMPARE(tabs->tabText(1), QStringLiteral("# general"));
+    QVERIFY(chat->toPlainText().contains(QStringLiteral("Welcome to the test nest.")));
+    QVERIFY(composer->isEnabled());
+    QVERIFY(voice->text().contains(QStringLiteral("Lounge")));
+    QCOMPARE(online->text(), QStringLiteral("12 online"));
+    QCOMPARE(latency->text(), QStringLiteral("43 ms"));
+    QCOMPARE(user->text(), QStringLiteral("Ada on Test Nest"));
+}
+
+void MainWindowTest::reconnectingShell() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    MainWindow window(QStringLiteral("about"));
+    window.setShellState(reconnectingState());
+    window.show();
+    QCoreApplication::processEvents();
+
+    auto* state = window.findChild<QLabel*>(QStringLiteral("connectionStateLabel"));
+    auto* prompt = window.findChild<QLabel*>(QStringLiteral("connectionPrompt"));
+    QCOMPARE(state->text(), QStringLiteral("Reconnecting…"));
+    QVERIFY(prompt->isVisible());
+}
+
+void MainWindowTest::screenshots_data() {
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<int>("theme");
+    QTest::addColumn<int>("state");
+    QTest::newRow("disconnected-dark") << QStringLiteral("disconnected-dark")
+                                       << static_cast<int>(huginn::ui::ThemeMode::Dark) << 0;
+    QTest::newRow("connected-dark")
+        << QStringLiteral("connected-dark") << static_cast<int>(huginn::ui::ThemeMode::Dark) << 1;
+    QTest::newRow("connected-light")
+        << QStringLiteral("connected-light") << static_cast<int>(huginn::ui::ThemeMode::Light) << 1;
+    QTest::newRow("reconnecting-dark") << QStringLiteral("reconnecting-dark")
+                                       << static_cast<int>(huginn::ui::ThemeMode::Dark) << 2;
+}
+
+void MainWindowTest::screenshots() {
+    QFETCH(QString, name);
+    QFETCH(int, theme);
+    QFETCH(int, state);
+
+    huginn::ui::applyTheme(*qApp, static_cast<huginn::ui::ThemeMode>(theme));
+    MainWindow window(QStringLiteral("about"));
+    if (state == 1) {
+        window.setShellState(connectedState());
+    } else if (state == 2) {
+        window.setShellState(reconnectingState());
+    }
+    window.show();
+    QCoreApplication::processEvents();
+    compareOrUpdate(window, name);
+}
+
+QTEST_MAIN(MainWindowTest)
+
+#include "test_main_window.moc"

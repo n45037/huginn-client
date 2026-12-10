@@ -133,7 +133,16 @@ jobs:
         timeout-minutes: 5
         env:
           QT_QPA_PLATFORM: offscreen
+          HUGINN_SCREENSHOT_OUTPUT: ${{ runner.temp }}
         run: ctest --test-dir build --output-on-failure
+
+      - name: Upload mismatched screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-mismatches-${{ matrix.os }}
+          path: ${{ runner.temp }}/huginn-shot-*.png
+          if-no-files-found: ignore
 
   voice-spike:
     name: voice spike (${{ matrix.os }})
