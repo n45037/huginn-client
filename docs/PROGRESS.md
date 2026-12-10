@@ -13,7 +13,7 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   `docs/PLAN.md`, then C05 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (31 source files), layers, and clang-format pass.
-  - `make test`: 11 of 11 Qt Test targets pass, including the identity, vault,
+  - `make test`: 10 of 10 Qt Test targets pass, including the identity, vault,
     onboarding, and widget tests.
   - `make docs-check`: 21 Markdown files, 76 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
@@ -394,7 +394,7 @@ ctest --test-dir build/voice --output-on-failure
   onboarding dialog (create, phrase, confirm 5/13/21, restore, done), and the
   identity dialog; wired startup and Tools/Identity.
 - Added `test_identity`, `test_secure_store`, `test_identity_manager`, and
-  `test_onboarding`. `make check` is green with 11 tests; a fresh offscreen
+  `test_onboarding`. `make check` is green with 10 tests; a fresh offscreen
   start shows onboarding without a crash.
 - Added `libsecret-1-dev` to the Linux CI images for qtkeychain.
 

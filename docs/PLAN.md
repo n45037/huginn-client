@@ -420,5 +420,5 @@ New ADRs live in `docs/adr/`:
 - C04 is complete: Ed25519 identity with a 24-word BIP39 phrase, the qtkeychain
   store and the Argon2id vault, the onboarding flow, and the identity dialog.
   ADR 0006 is accepted.
-- `make check` is green locally on macOS arm64 with 11 tests. Next: C05.
+- `make check` is green locally on macOS arm64 with 10 tests. Next: C05.
 

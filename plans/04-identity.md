@@ -82,7 +82,7 @@ Do not start C05. Update `docs/PROGRESS.md` with a complete hand-off and stop.
 
 ## Verification
 
-- `make check` — green locally on macOS arm64 with 11 tests, headers, layers,
+- `make check` — green locally on macOS arm64 with 10 tests, headers, layers,
   and clang-format.
 - `test_identity` — official 256-bit BIP39 vectors, checksum and word errors,
   Ed25519 sign/verify, base64url public keys, and phrase round trips.
