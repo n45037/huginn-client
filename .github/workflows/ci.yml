@@ -50,6 +50,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            autoconf \
+            autoconf-archive \
+            automake \
+            libtool \
+            ninja-build \
             libgl1-mesa-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-0 \
@@ -65,6 +70,10 @@ jobs:
             libxcb-shape0 \
             libxcb-xinerama0 \
             libxcb-xkb1
+
+      - name: Install macOS system dependencies
+        if: runner.os == 'macOS'
+        run: brew install autoconf autoconf-archive automake libtool ninja
 
       - name: Install Python
         uses: actions/setup-python@v5
@@ -93,6 +102,11 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
+      - name: Add Qt to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "$QTDIR/bin" >> "$GITHUB_PATH"
+
       - name: Check headers and module boundaries
         run: |
           python scripts/check_headers.py
@@ -114,6 +128,7 @@ jobs:
 
       - name: Test
         shell: bash
+        timeout-minutes: 5
         env:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure

@@ -101,7 +101,7 @@ make dev          # build and run the app
 make build        # cmake --build
 make test         # ctest
 make ui-test      # offscreen widget and screenshot tests
-make lint         # clang-format check and clang-tidy
+make lint         # clang-format check
 make check        # lint + test + build; VOICE=0 skips the voice engine
 make voice-check  # build and tests with the voice feature
 make live-test    # disposable nest and flock, then the live suite
@@ -121,6 +121,11 @@ cmake --build --preset dev
 ctest --preset test
 ./build/dev/huginn-client --version
 ```
+
+`clangd` reads `build/dev/compile_commands.json`. The committed `.clangd`
+points at that file and `make build` regenerates it, so rerun the build after
+changing dependencies. clangd diagnostics are a convenience; `make check` is
+the gate.
 
 ## License headers
 

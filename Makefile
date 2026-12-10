@@ -34,7 +34,8 @@ SPEC_SOURCE ?= ../protocol/dist/spec-snapshot
 CMAKE_FLAGS := -S . -G Ninja \
 	-DCMAKE_PREFIX_PATH="$(QTDIR)" \
 	-DCMAKE_TOOLCHAIN_FILE="$(VCPKG_ROOT)/scripts/buildsystems/vcpkg.cmake" \
-	-DCMAKE_BUILD_TYPE=Debug
+	-DCMAKE_BUILD_TYPE=Debug \
+	-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
 .PHONY: all configure build dev test ui-test lint check voice-check \
 	live-test perf docs-check headers-check package sync-spec spec-check clean
