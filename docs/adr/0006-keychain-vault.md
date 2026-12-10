@@ -32,10 +32,12 @@ small cross-platform library, or use an encrypted file only.
    and Secret Service behind one API. The version is pinned; upgrading is a
    reviewed change with a three-platform smoke test.
 2. The keychain is the default store. The service is `dev.huginn.client` and
-   the account key is `identity-seed`.
-3. The deliberate fallback is one **encrypted vault file** at
-   `<data dir>/identity.vault`, selected by `HUGINN_KEY_STORE=file` or when no
-   keychain backend is available.
+   each key is `huginn.<name>` (`huginn.identity.seed`,
+   `huginn.session.<hash>`).
+3. The deliberate fallback is an **encrypted vault directory** at
+   `<data dir>/secure`, selected by `HUGINN_KEY_STORE=file` or when no keychain
+   backend is available. Each named secret gets `<name>.vault`; the identity is
+   `identity.seed.vault` and a nest session is `session.<hash>.vault`.
 4. The vault uses Argon2id (`crypto_pwhash_OPSLIMIT_INTERACTIVE`,
    `MEMLIMIT_INTERACTIVE`, `ALG_ARGON2ID13`) with a fresh 16-byte salt, then
    XChaCha20-Poly1305 with a fresh 24-byte nonce for every write. The magic
@@ -45,7 +47,9 @@ small cross-platform library, or use an encrypted file only.
    error and never plaintext.
 6. The onboarding dialog asks for the passphrase through the app, not core
    code: the secure-store factory takes a passphrase provider callback. The UI
-   only sees the public key and the one-time recovery phrase.
+   only sees the public key and the one-time recovery phrase. The vault caches
+   the passphrase for the rest of the session so token writes do not re-prompt,
+   and clears it on destruction.
 7. Seeds, passphrase byte buffers, derived keys, and Ed25519 secret keys are
    zeroized with libsodium after use. The vault never stores the phrase.
 8. C05 stores access and refresh tokens through the same store, bound to the

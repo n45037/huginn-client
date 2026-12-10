@@ -36,6 +36,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network Svg Test)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(unofficial-sodium CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 
 # qtkeychain is not built through vcpkg: its port targets Qt 5. Pin the release
 # that supports Qt 6 and build a static library against our Qt.
@@ -72,6 +73,17 @@ target_compile_options(huginn-warnings INTERFACE
 # Core: protocol, API, gateway, store, session, identity, and voice. It must
 # never include QtWidgets.
 set(HUGINN_CORE_SOURCES
+    src/core/api/api_error.h
+    src/core/api/auth.cpp
+    src/core/api/auth.h
+    src/core/api/connect_service.cpp
+    src/core/api/connect_service.h
+    src/core/api/discovery.cpp
+    src/core/api/discovery.h
+    src/core/api/flock.cpp
+    src/core/api/flock.h
+    src/core/api/http_client.cpp
+    src/core/api/http_client.h
     src/core/build_info.cpp
     src/core/build_info.h
     src/core/identity/identity.cpp
@@ -83,6 +95,7 @@ set(HUGINN_CORE_SOURCES
     src/core/identity/secure_store.cpp
     src/core/identity/secure_store.h
     src/core/voice/voice_engine.h
+    src/model/connection_service.h
 )
 
 if(HUGINN_VOICE)
@@ -96,8 +109,8 @@ add_library(huginn-core STATIC ${HUGINN_CORE_SOURCES})
 
 target_include_directories(huginn-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(huginn-core
-    PUBLIC Qt6::Core unofficial-sodium::sodium
-    PRIVATE huginn-warnings qt6keychain
+    PUBLIC Qt6::Core Qt6::Network unofficial-sodium::sodium
+    PRIVATE huginn-warnings qt6keychain nlohmann_json::nlohmann_json
 )
 target_compile_definitions(huginn-core PUBLIC
     HUGINN_CLIENT_VERSION="${PROJECT_VERSION}"
@@ -128,6 +141,8 @@ target_link_libraries(huginn-app-support
 
 # UI: Qt Widgets only. It receives plain values and never calls core services.
 add_library(huginn-ui STATIC
+    src/ui/dialogs/connect_dialog.cpp
+    src/ui/dialogs/connect_dialog.h
     src/ui/dialogs/identity_dialog.cpp
     src/ui/dialogs/identity_dialog.h
     src/ui/dialogs/onboarding_dialog.cpp
@@ -172,6 +187,37 @@ if(HUGINN_BUILD_TESTS)
     )
     add_test(NAME test_main_window COMMAND test_main_window)
     set_tests_properties(test_main_window PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_auth tests/integration/test_auth.cpp)
+    target_link_libraries(test_auth PRIVATE huginn-core Qt6::Test huginn-warnings)
+    target_include_directories(test_auth PRIVATE tests/integration)
+    add_test(NAME test_auth COMMAND test_auth)
+    set_tests_properties(test_auth PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_flock tests/integration/test_flock.cpp)
+    target_link_libraries(test_flock PRIVATE huginn-core Qt6::Test huginn-warnings)
+    target_include_directories(test_flock PRIVATE tests/integration)
+    add_test(NAME test_flock COMMAND test_flock)
+    set_tests_properties(test_flock PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_discovery tests/integration/test_discovery.cpp)
+    target_link_libraries(test_discovery PRIVATE huginn-core Qt6::Test huginn-warnings)
+    target_include_directories(test_discovery PRIVATE tests/integration)
+    add_test(NAME test_discovery COMMAND test_discovery)
+    set_tests_properties(test_discovery PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_connect_dialog tests/widgets/test_connect_dialog.cpp)
+    target_link_libraries(test_connect_dialog PRIVATE huginn-ui huginn-core Qt6::Test huginn-warnings)
+    add_test(NAME test_connect_dialog COMMAND test_connect_dialog)
+    set_tests_properties(test_connect_dialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 

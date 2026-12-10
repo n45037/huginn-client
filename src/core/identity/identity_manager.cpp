@@ -17,6 +17,11 @@
 #include "core/identity/identity_manager.h"
 
 namespace huginn::identity {
+namespace {
+
+constexpr auto kIdentitySecret = "identity.seed";
+
+} // namespace
 
 IdentityManager::IdentityManager(std::unique_ptr<SecureStore> store) : store_(std::move(store)) {}
 
@@ -30,8 +35,17 @@ std::unique_ptr<IdentityManager> IdentityManager::load(std::unique_ptr<SecureSto
         return manager;
     }
     QString loadError;
-    manager->identity_ = manager->store_->load(&loadError);
-    if (!manager->identity_.has_value() && !loadError.isEmpty() && error != nullptr) {
+    auto seed = manager->store_->load(QString::fromLatin1(kIdentitySecret), &loadError);
+    if (seed.has_value()) {
+        QString identityError;
+        manager->identity_ = Identity::fromSeed(*seed, &identityError);
+        seed->fill('\0');
+        if (!manager->identity_.has_value() && !identityError.isEmpty() && error != nullptr) {
+            *error = identityError;
+        }
+        return manager;
+    }
+    if (!loadError.isEmpty() && error != nullptr) {
         *error = loadError;
     }
     return manager;
@@ -71,6 +85,14 @@ bool IdentityManager::restore(const QString& recoveryPhrase, QString* error) {
     return true;
 }
 
+const Identity* IdentityManager::identity() const {
+    return identity_.has_value() ? &*identity_ : nullptr;
+}
+
+SecureStore& IdentityManager::secureStore() {
+    return *store_;
+}
+
 bool IdentityManager::persist(QString* error) {
     if (!identity_.has_value()) {
         if (error != nullptr) {
@@ -84,7 +106,10 @@ bool IdentityManager::persist(QString* error) {
         }
         return false;
     }
-    return store_->save(*identity_, error);
+    QByteArray seed = identity_->seed();
+    const bool saved = store_->save(QString::fromLatin1(kIdentitySecret), seed, error);
+    seed.fill('\0');
+    return saved;
 }
 
 } // namespace huginn::identity

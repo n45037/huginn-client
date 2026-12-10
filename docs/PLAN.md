@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C04 complete; C05 not started
+Status: C01–C05 complete; C06 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -341,7 +341,7 @@ map.
 | C02 Voice stack spike | complete | `plans/02-voice-spike.md` |
 | C03 Design system and static shell | complete | `plans/03-shell.md` |
 | C04 Identity and onboarding | complete | `plans/04-identity.md` |
-| C05 Discovery, authentication, directory, Connect dialog | not started | `plans/05-connect.md` |
+| C05 Discovery, authentication, directory, Connect dialog | complete | `plans/05-connect.md` |
 | C06 Gateway client and connection state | not started | `plans/06-gateway.md` |
 | C07 Local store and session controller | not started | `plans/07-store-session.md` |
 | C08 Channel tree and community state | not started | `plans/08-tree.md` |
@@ -420,5 +420,7 @@ New ADRs live in `docs/adr/`:
 - C04 is complete: Ed25519 identity with a 24-word BIP39 phrase, the qtkeychain
   store and the Argon2id vault, the onboarding flow, and the identity dialog.
   ADR 0006 is accepted.
-- `make check` is green locally on macOS arm64 with 10 tests. Next: C05.
+- C05 is complete: discovery and version negotiation, challenge-response
+  authentication, token storage, flock search, and the Connect dialog.
+  `make check` is green with 14 tests. Next: C06.
 

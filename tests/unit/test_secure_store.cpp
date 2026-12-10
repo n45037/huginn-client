@@ -22,6 +22,17 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+namespace {
+
+constexpr const char* kIdentitySecret = "identity.seed";
+
+QByteArray readFile(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+} // namespace
+
 class SecureStoreTest final : public QObject {
     Q_OBJECT
 
@@ -37,49 +48,49 @@ private slots:
 void SecureStoreTest::vaultRoundTrip() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = dir.path() + QStringLiteral("/identity.vault");
+    const QString vault = dir.path() + QStringLiteral("/secure");
     const QString passphrase = QStringLiteral("correct horse battery staple");
     auto provider = [&passphrase](bool) { return std::optional<QString>(passphrase); };
 
     QString error;
-    auto store = huginn::identity::createVaultStore(path, provider, &error);
+    auto store = huginn::identity::createVaultStore(vault, provider, &error);
     QVERIFY2(store != nullptr, qPrintable(error));
+    QCOMPARE(store->backendName(), QStringLiteral("vault"));
 
     auto identity = huginn::identity::Identity::generate(&error);
     QVERIFY2(identity.has_value(), qPrintable(error));
-    QVERIFY2(store->save(*identity, &error), qPrintable(error));
-    QVERIFY(QFileInfo::exists(path));
+    const QByteArray seed = identity->seed();
+    QVERIFY2(store->save(QString::fromLatin1(kIdentitySecret), seed, &error), qPrintable(error));
 
-    const QByteArray contents = [&path] {
-        QFile file(path);
-        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-    }();
+    const QByteArray contents = readFile(vault + QStringLiteral("/identity.seed.vault"));
     QVERIFY(!contents.isEmpty());
-    QVERIFY(!contents.contains(identity->seed()));
+    QVERIFY(!contents.contains(seed));
     QVERIFY(!contents.contains(passphrase.toUtf8()));
 
-    auto loaded = store->load(&error);
+    auto loaded = store->load(QString::fromLatin1(kIdentitySecret), &error);
     QVERIFY2(loaded.has_value(), qPrintable(error));
-    QCOMPARE(loaded->publicKeyBase64Url(), identity->publicKeyBase64Url());
+    QCOMPARE(*loaded, seed);
 }
 
 void SecureStoreTest::vaultRejectsWrongPassphrase() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = dir.path() + QStringLiteral("/identity.vault");
+    const QString vault = dir.path() + QStringLiteral("/secure");
     QString passphrase = QStringLiteral("right passphrase");
     auto provider = [&passphrase](bool) { return std::optional<QString>(passphrase); };
 
     QString error;
-    auto store = huginn::identity::createVaultStore(path, provider, &error);
+    auto store = huginn::identity::createVaultStore(vault, provider, &error);
     QVERIFY(store != nullptr);
     auto identity = huginn::identity::Identity::generate(&error);
     QVERIFY(identity.has_value());
-    QVERIFY(store->save(*identity, &error));
+    QVERIFY(store->save(QString::fromLatin1(kIdentitySecret), identity->seed(), &error));
 
     passphrase = QStringLiteral("wrong passphrase");
+    auto other = huginn::identity::createVaultStore(vault, provider, &error);
+    QVERIFY(other != nullptr);
     error.clear();
-    auto loaded = store->load(&error);
+    auto loaded = other->load(QString::fromLatin1(kIdentitySecret), &error);
     QVERIFY(!loaded.has_value());
     QVERIFY(error.contains(QStringLiteral("wrong")));
 }
@@ -87,17 +98,18 @@ void SecureStoreTest::vaultRejectsWrongPassphrase() {
 void SecureStoreTest::vaultRejectsTamperedFile() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = dir.path() + QStringLiteral("/identity.vault");
+    const QString vault = dir.path() + QStringLiteral("/secure");
     const QString passphrase = QStringLiteral("correct horse battery staple");
     auto provider = [&passphrase](bool) { return std::optional<QString>(passphrase); };
 
     QString error;
-    auto store = huginn::identity::createVaultStore(path, provider, &error);
+    auto store = huginn::identity::createVaultStore(vault, provider, &error);
     QVERIFY(store != nullptr);
     auto identity = huginn::identity::Identity::generate(&error);
     QVERIFY(identity.has_value());
-    QVERIFY(store->save(*identity, &error));
+    QVERIFY(store->save(QString::fromLatin1(kIdentitySecret), identity->seed(), &error));
 
+    const QString path = vault + QStringLiteral("/identity.seed.vault");
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadWrite));
     QByteArray contents = file.readAll();
@@ -108,8 +120,7 @@ void SecureStoreTest::vaultRejectsTamperedFile() {
     file.close();
 
     error.clear();
-    auto loaded = store->load(&error);
-    QVERIFY(!loaded.has_value());
+    QVERIFY(!store->load(QString::fromLatin1(kIdentitySecret), &error).has_value());
     QVERIFY(!error.isEmpty());
 }
 
@@ -119,18 +130,19 @@ void SecureStoreTest::vaultFileIsOwnerOnly() {
 #else
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = dir.path() + QStringLiteral("/identity.vault");
+    const QString vault = dir.path() + QStringLiteral("/secure");
     const QString passphrase = QStringLiteral("correct horse battery staple");
     auto provider = [&passphrase](bool) { return std::optional<QString>(passphrase); };
 
     QString error;
-    auto store = huginn::identity::createVaultStore(path, provider, &error);
+    auto store = huginn::identity::createVaultStore(vault, provider, &error);
     QVERIFY(store != nullptr);
     auto identity = huginn::identity::Identity::generate(&error);
     QVERIFY(identity.has_value());
-    QVERIFY(store->save(*identity, &error));
+    QVERIFY(store->save(QString::fromLatin1(kIdentitySecret), identity->seed(), &error));
 
-    const QFile::Permissions permissions = QFileInfo(path).permissions();
+    const QFile::Permissions permissions =
+        QFileInfo(vault + QStringLiteral("/identity.seed.vault")).permissions();
     QVERIFY(permissions.testFlag(QFileDevice::ReadOwner));
     QVERIFY(permissions.testFlag(QFileDevice::WriteOwner));
     QVERIFY(!permissions.testFlag(QFileDevice::ReadGroup));
@@ -143,19 +155,19 @@ void SecureStoreTest::vaultFileIsOwnerOnly() {
 void SecureStoreTest::vaultRemove() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = dir.path() + QStringLiteral("/identity.vault");
+    const QString vault = dir.path() + QStringLiteral("/secure");
     const QString passphrase = QStringLiteral("correct horse battery staple");
     auto provider = [&passphrase](bool) { return std::optional<QString>(passphrase); };
 
     QString error;
-    auto store = huginn::identity::createVaultStore(path, provider, &error);
+    auto store = huginn::identity::createVaultStore(vault, provider, &error);
     QVERIFY(store != nullptr);
     auto identity = huginn::identity::Identity::generate(&error);
     QVERIFY(identity.has_value());
-    QVERIFY(store->save(*identity, &error));
-    QVERIFY(store->remove(&error));
-    QVERIFY(!QFileInfo::exists(path));
-    QVERIFY(!store->load(&error).has_value());
+    QVERIFY(store->save(QString::fromLatin1(kIdentitySecret), identity->seed(), &error));
+    QVERIFY(store->remove(QString::fromLatin1(kIdentitySecret), &error));
+    QVERIFY(!QFileInfo::exists(vault + QStringLiteral("/identity.seed.vault")));
+    QVERIFY(!store->load(QString::fromLatin1(kIdentitySecret), &error).has_value());
 }
 
 void SecureStoreTest::keychainRoundTripWhenEnabled() {
@@ -166,20 +178,21 @@ void SecureStoreTest::keychainRoundTripWhenEnabled() {
     QString error;
     huginn::identity::KeychainOptions options;
     options.service = QStringLiteral("dev.huginn.client.tests");
-    options.key = QStringLiteral("identity-seed-test-%1").arg(QCoreApplication::applicationPid());
+    options.keyPrefix = QStringLiteral("huginn-test-%1").arg(QCoreApplication::applicationPid());
     auto store = huginn::identity::createKeychainStore(&error, options);
     QVERIFY2(store != nullptr, qPrintable(error));
 
     auto identity = huginn::identity::Identity::generate(&error);
     QVERIFY2(identity.has_value(), qPrintable(error));
-    QVERIFY2(store->save(*identity, &error), qPrintable(error));
+    const QByteArray seed = identity->seed();
+    QVERIFY2(store->save(QString::fromLatin1(kIdentitySecret), seed, &error), qPrintable(error));
 
-    auto loaded = store->load(&error);
+    auto loaded = store->load(QString::fromLatin1(kIdentitySecret), &error);
     QVERIFY2(loaded.has_value(), qPrintable(error));
-    QCOMPARE(loaded->publicKeyBase64Url(), identity->publicKeyBase64Url());
+    QCOMPARE(*loaded, seed);
 
-    QVERIFY2(store->remove(&error), qPrintable(error));
-    QVERIFY(!store->load(&error).has_value());
+    QVERIFY2(store->remove(QString::fromLatin1(kIdentitySecret), &error), qPrintable(error));
+    QVERIFY(!store->load(QString::fromLatin1(kIdentitySecret), &error).has_value());
 }
 
 QTEST_GUILESS_MAIN(SecureStoreTest)

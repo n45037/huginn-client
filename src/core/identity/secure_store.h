@@ -16,8 +16,7 @@
 
 #pragma once
 
-#include "core/identity/identity.h"
-
+#include <QByteArray>
 #include <QString>
 
 #include <functional>
@@ -26,34 +25,37 @@
 
 namespace huginn::identity {
 
-/// Persists exactly one identity seed. The keychain backend is the default; the
-/// vault is the deliberate fallback. Implementations never log secrets.
+/// Persists named secrets (the identity seed and nest token pairs). Names are
+/// lowercase dotted keys such as `identity.seed`. Implementations never log
+/// secret bytes.
 class SecureStore {
 public:
     virtual ~SecureStore() = default;
 
-    virtual bool save(const Identity& identity, QString* error) = 0;
-    [[nodiscard]] virtual std::optional<Identity> load(QString* error) = 0;
-    virtual bool remove(QString* error) = 0;
+    virtual bool save(const QString& name, const QByteArray& secret, QString* error) = 0;
+    [[nodiscard]] virtual std::optional<QByteArray> load(const QString& name, QString* error) = 0;
+    virtual bool remove(const QString& name, QString* error) = 0;
     [[nodiscard]] virtual QString backendName() const = 0;
 };
 
 /// Asks the user for a vault passphrase. `creating` is true when a new vault is
-/// written. Returning nullopt cancels the operation.
+/// written. Returning nullopt cancels the operation. The store caches the
+/// passphrase for the rest of the session after the first success.
 using PassphraseProvider = std::function<std::optional<QString>(bool creating)>;
 
 struct KeychainOptions {
     QString service = QStringLiteral("dev.huginn.client");
-    QString key = QStringLiteral("identity-seed");
+    QString keyPrefix = QStringLiteral("huginn");
 };
 
 /// The platform keychain through qtkeychain: macOS Keychain, Windows Credential
-/// Manager, and Linux Secret Service. Tests use a separate service name.
+/// Manager, and Linux Secret Service. Keys are `<keyPrefix>.<name>`. Tests use
+/// a separate service name.
 [[nodiscard]] std::unique_ptr<SecureStore> createKeychainStore(QString* error = nullptr,
                                                                const KeychainOptions& options = {});
 
-/// An Argon2id + XChaCha20-Poly1305 file at `path`.
+/// An Argon2id + XChaCha20-Poly1305 file per secret in `directory`.
 [[nodiscard]] std::unique_ptr<SecureStore>
-createVaultStore(QString path, PassphraseProvider provider, QString* error = nullptr);
+createVaultStore(QString directory, PassphraseProvider provider, QString* error = nullptr);
 
 } // namespace huginn::identity

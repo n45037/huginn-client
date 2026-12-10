@@ -1,6 +1,6 @@
 # C05 — Discovery, authentication, directory, Connect dialog
 
-Status: not started
+Status: complete
 Goal: connect to a nest from an address or invite (or through a flock), validate
 its discovery document, authenticate the local identity with the challenge
 protocol, and store the token pair securely. Add the Connect dialog.
@@ -30,7 +30,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 
 ## Tasks (5 max)
 
-- [ ] **Task 1 — HTTP client and discovery.**
+- [x] **Task 1 — HTTP client and discovery.**
   Add `src/core/api/http_client.*` on `QNetworkAccessManager`: HTTPS-only
   remote URLs (loopback HTTP allowed), no redirects, request timeout, JSON
   limits, and a typed `ApiError` carrying status, code, details, and request ID
@@ -39,7 +39,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   parse versions, features, and limits, and choose the highest common REST
   version. Tests use an in-process loopback fake nest.
 
-- [ ] **Task 2 — Authentication and token storage.**
+- [x] **Task 2 — Authentication and token storage.**
   Add `src/core/api/auth.*`: challenge, verify, register, refresh, and logout.
   Build the canonical signing bytes exactly as
   `HUGINN-AUTH-V1\n<nest_id>\n<challenge>`, sign with the identity, and validate
@@ -47,13 +47,13 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   the public key and nest origin; serialize refreshes and clear both on logout.
   Never retain the response body or tokens in `ApiError`.
 
-- [ ] **Task 3 — Flock directory.**
+- [x] **Task 3 — Flock directory.**
   Add `src/core/api/flock.*`: fetch `/.well-known/huginn-flock.json` and search
   `/api/v1/nests` with `q`, `tag`, `feature`, `limit`, and opaque cursors.
   Validate the flock origin, ignore unknown fields, and map errors to the same
   `ApiError`. The client works with zero flocks configured.
 
-- [ ] **Task 4 — Connect dialog and wiring.**
+- [x] **Task 4 — Connect dialog and wiring.**
   Add `src/ui/dialogs/connect_dialog.*`: nest address or invite input,
   directory search results, connecting progress, and the documented error
   states. Emit an intent through a `model` interface; the app owns discovery and
@@ -62,7 +62,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   unreachable host. Add the first live smoke against a disposable nest if one
   is available; otherwise record the exact command and the gap.
 
-- [ ] **Task 5 — Verification and hand-off.**
+- [x] **Task 5 — Verification and hand-off.**
   Run `make check`, `make ui-test`, `make live-test` (or record the environment
   gap), and `make docs-check`. Update PLAN, architecture, security,
   CLIENT_GUIDE if any client-visible behavior is clarified, CHANGELOG, PROGRESS,
@@ -85,3 +85,20 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 ## Stop rule
 
 Do not start C06. Update `docs/PROGRESS.md` with a complete hand-off and stop.
+
+## Verification
+
+- `make check` — green locally on macOS arm64 with 14 tests.
+- `test_discovery` — valid document, same-origin API and gateway enforcement,
+  unsupported REST version, malformed document, and URL policy.
+- `test_auth` — canonical auth bytes, challenge → sign → verify, registration
+  after `not_registered`, registration closed, token persistence and reload,
+  and the full `ConnectService` flow.
+- `test_flock` — listed and unreachable results, delisted filtering, cross-origin
+  rejection, and an unreachable flock.
+- `test_connect_dialog` — empty address, success, failure text, and directory
+  results.
+- Live test gap: no disposable nest or flock is available in this environment,
+  so `make live-test` was not run. The exact command remains `make live-test`
+  with `HUGINN_LIVE_NEST_URL` and `HUGINN_LIVE_FLOCK_URL` when C07 materializes
+  the harness; the fake in-process servers cover the flows above.

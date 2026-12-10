@@ -18,6 +18,8 @@
 
 #include <QTest>
 
+#include <QHash>
+
 #include <memory>
 #include <optional>
 
@@ -25,34 +27,38 @@ namespace {
 
 class MemoryStore final : public huginn::identity::SecureStore {
 public:
-    explicit MemoryStore(std::shared_ptr<QByteArray> seed = std::make_shared<QByteArray>())
-        : seed_(std::move(seed)) {}
+    explicit MemoryStore(std::shared_ptr<QHash<QString, QByteArray>> secrets =
+                             std::make_shared<QHash<QString, QByteArray>>())
+        : secrets_(std::move(secrets)) {}
 
-    [[nodiscard]] bool save(const huginn::identity::Identity& identity, QString* error) override {
+    [[nodiscard]] bool save(const QString& name, const QByteArray& secret,
+                            QString* error) override {
         Q_UNUSED(error);
-        *seed_ = identity.seed();
+        secrets_->insert(name, secret);
         return true;
     }
 
-    [[nodiscard]] std::optional<huginn::identity::Identity> load(QString* error) override {
-        if (seed_->isEmpty()) {
+    [[nodiscard]] std::optional<QByteArray> load(const QString& name, QString* error) override {
+        Q_UNUSED(error);
+        const auto found = secrets_->constFind(name);
+        if (found == secrets_->cend()) {
             return std::nullopt;
         }
-        return huginn::identity::Identity::fromSeed(*seed_, error);
+        return found.value();
     }
 
-    [[nodiscard]] bool remove(QString* error) override {
+    [[nodiscard]] bool remove(const QString& name, QString* error) override {
         Q_UNUSED(error);
-        seed_->clear();
+        secrets_->remove(name);
         return true;
     }
 
     [[nodiscard]] QString backendName() const override { return QStringLiteral("memory"); }
 
-    [[nodiscard]] bool hasSeed() const { return !seed_->isEmpty(); }
+    [[nodiscard]] bool has(const QString& name) const { return secrets_->contains(name); }
 
 private:
-    std::shared_ptr<QByteArray> seed_;
+    std::shared_ptr<QHash<QString, QByteArray>> secrets_;
 };
 
 } // namespace
@@ -67,8 +73,8 @@ private slots:
 };
 
 void IdentityManagerTest::createPersistAndReload() {
-    auto seed = std::make_shared<QByteArray>();
-    auto store = std::make_unique<MemoryStore>(seed);
+    auto secrets = std::make_shared<QHash<QString, QByteArray>>();
+    auto store = std::make_unique<MemoryStore>(secrets);
     auto* storePointer = store.get();
     QString error;
     auto manager = huginn::identity::IdentityManager::load(std::move(store), &error);
@@ -82,15 +88,15 @@ void IdentityManagerTest::createPersistAndReload() {
     QCOMPARE(phrase.split(QLatin1Char(' ')).size(), 24);
     QVERIFY(manager->hasIdentity());
     QVERIFY(!manager->publicKeyBase64Url().isEmpty());
-    QVERIFY(!storePointer->hasSeed());
+    QVERIFY(!storePointer->has(QStringLiteral("identity.seed")));
 
     QVERIFY2(manager->persist(&error), qPrintable(error));
-    QVERIFY(storePointer->hasSeed());
+    QVERIFY(storePointer->has(QStringLiteral("identity.seed")));
 
     const QString publicKey = manager->publicKeyBase64Url();
     QString loadError;
     auto reloaded =
-        huginn::identity::IdentityManager::load(std::make_unique<MemoryStore>(seed), &loadError);
+        huginn::identity::IdentityManager::load(std::make_unique<MemoryStore>(secrets), &loadError);
     QVERIFY(reloaded != nullptr);
     QVERIFY2(reloaded->hasIdentity(), qPrintable(loadError));
     QCOMPARE(reloaded->publicKeyBase64Url(), publicKey);

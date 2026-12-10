@@ -21,9 +21,11 @@
 #include <qtkeychain/keychain.h>
 #include <sodium.h>
 
+#include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSaveFile>
 
 #include <array>
@@ -38,12 +40,16 @@ constexpr qsizetype kMagicSize = 5;
 constexpr qsizetype kSaltSize = crypto_pwhash_SALTBYTES;
 constexpr qsizetype kNonceSize = crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
 constexpr qsizetype kMacSize = crypto_aead_xchacha20poly1305_ietf_ABYTES;
-constexpr qsizetype kCipherSize = kSeedSize + kMacSize;
 
 void setError(QString* error, const QString& message) {
     if (error != nullptr) {
         *error = message;
     }
+}
+
+bool validName(const QString& name) {
+    static const QRegularExpression pattern(QStringLiteral("^[a-z0-9][a-z0-9._-]*[a-z0-9]$"));
+    return name.size() >= 2 && pattern.match(name).hasMatch();
 }
 
 QString keychainError(QKeychain::Job& job) {
@@ -74,14 +80,17 @@ class KeychainStore final : public SecureStore {
 public:
     explicit KeychainStore(KeychainOptions options) : options_(std::move(options)) {}
 
-    [[nodiscard]] bool save(const Identity& identity, QString* error) override {
+    [[nodiscard]] bool save(const QString& name, const QByteArray& secret,
+                            QString* error) override {
+        if (!validName(name)) {
+            setError(error, QStringLiteral("the secret name is invalid"));
+            return false;
+        }
         QKeychain::WritePasswordJob job(options_.service);
         job.setAutoDelete(false);
-        job.setKey(options_.key);
-        QByteArray seed = identity.seed();
+        job.setKey(options_.keyPrefix + QLatin1Char('.') + name);
         job.setTextData(QString::fromLatin1(
-            seed.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
-        sodium_memzero(seed.data(), static_cast<std::size_t>(seed.size()));
+            secret.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
         if (!runKeychainJob(job, error)) {
             return false;
         }
@@ -92,10 +101,14 @@ public:
         return true;
     }
 
-    [[nodiscard]] std::optional<Identity> load(QString* error) override {
+    [[nodiscard]] std::optional<QByteArray> load(const QString& name, QString* error) override {
+        if (!validName(name)) {
+            setError(error, QStringLiteral("the secret name is invalid"));
+            return std::nullopt;
+        }
         QKeychain::ReadPasswordJob job(options_.service);
         job.setAutoDelete(false);
-        job.setKey(options_.key);
+        job.setKey(options_.keyPrefix + QLatin1Char('.') + name);
         if (!runKeychainJob(job, error)) {
             return std::nullopt;
         }
@@ -106,18 +119,17 @@ public:
             setError(error, keychainError(job));
             return std::nullopt;
         }
-        QByteArray seed =
-            QByteArray::fromBase64(job.textData().toLatin1(), QByteArray::Base64UrlEncoding);
-        auto identity = Identity::fromSeed(seed, error);
-        // fromSeed copies the seed into the identity; clear the temporary.
-        seed.fill('\0');
-        return identity;
+        return QByteArray::fromBase64(job.textData().toLatin1(), QByteArray::Base64UrlEncoding);
     }
 
-    [[nodiscard]] bool remove(QString* error) override {
+    [[nodiscard]] bool remove(const QString& name, QString* error) override {
+        if (!validName(name)) {
+            setError(error, QStringLiteral("the secret name is invalid"));
+            return false;
+        }
         QKeychain::DeletePasswordJob job(options_.service);
         job.setAutoDelete(false);
-        job.setKey(options_.key);
+        job.setKey(options_.keyPrefix + QLatin1Char('.') + name);
         if (!runKeychainJob(job, error)) {
             return false;
         }
@@ -136,6 +148,10 @@ private:
 
 bool deriveKey(const QString& passphrase, const QByteArray& salt,
                std::array<unsigned char, 32>& key, QString* error) {
+    if (!ensureCrypto()) {
+        setError(error, QStringLiteral("libsodium initialization failed"));
+        return false;
+    }
     QByteArray bytes = passphrase.toUtf8();
     const int result = crypto_pwhash(
         key.data(), key.size(), bytes.constData(), static_cast<unsigned long long>(bytes.size()),
@@ -152,21 +168,40 @@ bool deriveKey(const QString& passphrase, const QByteArray& salt,
 
 class VaultStore final : public SecureStore {
 public:
-    VaultStore(QString path, PassphraseProvider provider)
-        : path_(std::move(path)), provider_(std::move(provider)) {}
+    VaultStore(QString directory, PassphraseProvider provider)
+        : directory_(std::move(directory)), provider_(std::move(provider)) {}
 
-    [[nodiscard]] bool save(const Identity& identity, QString* error) override {
+    ~VaultStore() override {
+        if (passphrase_.has_value()) {
+            passphrase_->fill(QChar::Null);
+        }
+    }
+
+    [[nodiscard]] bool save(const QString& name, const QByteArray& secret,
+                            QString* error) override {
+        if (!validName(name)) {
+            setError(error, QStringLiteral("the secret name is invalid"));
+            return false;
+        }
         if (!ensureCrypto()) {
             setError(error, QStringLiteral("libsodium initialization failed"));
             return false;
         }
-        const auto passphrase = provider_ ? provider_(true) : std::nullopt;
-        if (!passphrase.has_value() || passphrase->isEmpty()) {
+        const auto unlocked = unlock(true);
+        if (!unlocked.has_value() || unlocked->isEmpty()) {
             setError(error, QStringLiteral("the vault passphrase was not provided"));
             return false;
         }
+        if (!QDir().mkpath(directory_)) {
+            setError(error, QStringLiteral("the vault directory could not be created"));
+            return false;
+        }
+#if !defined(Q_OS_WIN)
+        QFile::setPermissions(directory_, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                              QFileDevice::ExeOwner);
+#endif
 
-        QByteArray data(kMagicSize + kSaltSize + kNonceSize + kCipherSize, '\0');
+        QByteArray data(kMagicSize + kSaltSize + kNonceSize + secret.size() + kMacSize, '\0');
         std::memcpy(data.data(), kVaultMagic, static_cast<std::size_t>(kMagicSize));
         auto* salt = reinterpret_cast<unsigned char*>(data.data() + kMagicSize);
         auto* nonce = salt + kSaltSize;
@@ -176,28 +211,26 @@ public:
 
         std::array<unsigned char, 32> key{};
         if (!deriveKey(
-                *passphrase,
+                *unlocked,
                 QByteArray(reinterpret_cast<const char*>(salt), static_cast<qsizetype>(kSaltSize)),
                 key, error)) {
             return false;
         }
 
-        // Authenticate the header (magic + salt) as associated data.
-        QByteArray seed = identity.seed();
         unsigned long long cipherLength = 0;
         const int result = crypto_aead_xchacha20poly1305_ietf_encrypt(
-            cipher, &cipherLength, reinterpret_cast<const unsigned char*>(seed.constData()),
-            static_cast<unsigned long long>(seed.size()),
+            cipher, &cipherLength, reinterpret_cast<const unsigned char*>(secret.constData()),
+            static_cast<unsigned long long>(secret.size()),
             reinterpret_cast<const unsigned char*>(data.constData()),
             static_cast<unsigned long long>(kMagicSize + kSaltSize), nullptr, nonce, key.data());
         sodium_memzero(key.data(), key.size());
-        sodium_memzero(seed.data(), static_cast<std::size_t>(seed.size()));
-        if (result != 0 || cipherLength != static_cast<unsigned long long>(kCipherSize)) {
-            setError(error, QStringLiteral("the identity could not be encrypted"));
+        if (result != 0 ||
+            cipherLength != static_cast<unsigned long long>(secret.size() + kMacSize)) {
+            setError(error, QStringLiteral("the secret could not be encrypted"));
             return false;
         }
 
-        QSaveFile file(path_);
+        QSaveFile file(filePath(name));
         if (!file.open(QIODevice::WriteOnly)) {
             setError(error,
                      QStringLiteral("the vault file cannot be written: ") + file.errorString());
@@ -211,8 +244,13 @@ public:
         return true;
     }
 
-    [[nodiscard]] std::optional<Identity> load(QString* error) override {
-        if (!QFileInfo::exists(path_)) {
+    [[nodiscard]] std::optional<QByteArray> load(const QString& name, QString* error) override {
+        if (!validName(name)) {
+            setError(error, QStringLiteral("the secret name is invalid"));
+            return std::nullopt;
+        }
+        const QString path = filePath(name);
+        if (!QFileInfo::exists(path)) {
             return std::nullopt;
         }
         if (!ensureCrypto()) {
@@ -220,13 +258,13 @@ public:
             return std::nullopt;
         }
 
-        QFile file(path_);
+        QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
             setError(error, QStringLiteral("the vault file cannot be read: ") + file.errorString());
             return std::nullopt;
         }
         const QByteArray data = file.readAll();
-        if (data.size() != kMagicSize + kSaltSize + kNonceSize + kCipherSize ||
+        if (data.size() < kMagicSize + kSaltSize + kNonceSize + kMacSize ||
             std::memcmp(data.constData(), kVaultMagic, static_cast<std::size_t>(kMagicSize)) != 0) {
             setError(error, QStringLiteral("the vault file is not a Huginn vault"));
             return std::nullopt;
@@ -235,49 +273,49 @@ public:
         const auto* salt = reinterpret_cast<const unsigned char*>(data.constData() + kMagicSize);
         const auto* nonce = salt + kSaltSize;
         const auto* cipher = nonce + kNonceSize;
+        const qsizetype cipherLength = data.size() - kMagicSize - kSaltSize - kNonceSize;
 
-        const auto passphrase = provider_ ? provider_(false) : std::nullopt;
-        if (!passphrase.has_value() || passphrase->isEmpty()) {
+        const auto unlocked = unlock(false);
+        if (!unlocked.has_value() || unlocked->isEmpty()) {
             setError(error, QStringLiteral("the vault passphrase was not provided"));
             return std::nullopt;
         }
 
         std::array<unsigned char, 32> key{};
         if (!deriveKey(
-                *passphrase,
+                *unlocked,
                 QByteArray(reinterpret_cast<const char*>(salt), static_cast<qsizetype>(kSaltSize)),
                 key, error)) {
             return std::nullopt;
         }
 
-        std::array<unsigned char, kSeedSize> seed{};
+        QByteArray plain(cipherLength - kMacSize, '\0');
         unsigned long long plainLength = 0;
         const int result = crypto_aead_xchacha20poly1305_ietf_decrypt(
-            seed.data(), &plainLength, nullptr, cipher,
-            static_cast<unsigned long long>(kCipherSize),
+            reinterpret_cast<unsigned char*>(plain.data()), &plainLength, nullptr, cipher,
+            static_cast<unsigned long long>(cipherLength),
             reinterpret_cast<const unsigned char*>(data.constData()),
             static_cast<unsigned long long>(kMagicSize + kSaltSize), nonce, key.data());
         sodium_memzero(key.data(), key.size());
-        if (result != 0 || plainLength != static_cast<unsigned long long>(kSeedSize)) {
-            sodium_memzero(seed.data(), seed.size());
+        if (result != 0 || plainLength != static_cast<unsigned long long>(plain.size())) {
+            plain.fill('\0');
             setError(error,
                      QStringLiteral("the vault passphrase is wrong or the file was modified"));
             return std::nullopt;
         }
-
-        QByteArray bytes(reinterpret_cast<const char*>(seed.data()),
-                         static_cast<qsizetype>(seed.size()));
-        sodium_memzero(seed.data(), seed.size());
-        auto identity = Identity::fromSeed(bytes, error);
-        sodium_memzero(bytes.data(), static_cast<std::size_t>(bytes.size()));
-        return identity;
+        return plain;
     }
 
-    [[nodiscard]] bool remove(QString* error) override {
-        if (!QFileInfo::exists(path_)) {
+    [[nodiscard]] bool remove(const QString& name, QString* error) override {
+        if (!validName(name)) {
+            setError(error, QStringLiteral("the secret name is invalid"));
+            return false;
+        }
+        const QString path = filePath(name);
+        if (!QFileInfo::exists(path)) {
             return true;
         }
-        if (!QFile::remove(path_)) {
+        if (!QFile::remove(path)) {
             setError(error, QStringLiteral("the vault file could not be removed"));
             return false;
         }
@@ -287,8 +325,27 @@ public:
     [[nodiscard]] QString backendName() const override { return QStringLiteral("vault"); }
 
 private:
-    QString path_;
+    std::optional<QString> unlock(bool creating) {
+        if (passphrase_.has_value()) {
+            return passphrase_;
+        }
+        if (!provider_) {
+            return std::nullopt;
+        }
+        auto value = provider_(creating);
+        if (value.has_value() && !value->isEmpty()) {
+            passphrase_ = value;
+        }
+        return value;
+    }
+
+    [[nodiscard]] QString filePath(const QString& name) const {
+        return directory_ + QLatin1Char('/') + name + QStringLiteral(".vault");
+    }
+
+    QString directory_;
     PassphraseProvider provider_;
+    std::optional<QString> passphrase_;
 };
 
 } // namespace
@@ -301,13 +358,13 @@ std::unique_ptr<SecureStore> createKeychainStore(QString* error, const KeychainO
     return std::make_unique<KeychainStore>(options);
 }
 
-std::unique_ptr<SecureStore> createVaultStore(QString path, PassphraseProvider provider,
+std::unique_ptr<SecureStore> createVaultStore(QString directory, PassphraseProvider provider,
                                               QString* error) {
     if (!ensureCrypto()) {
         setError(error, QStringLiteral("libsodium initialization failed"));
         return nullptr;
     }
-    return std::make_unique<VaultStore>(std::move(path), std::move(provider));
+    return std::make_unique<VaultStore>(std::move(directory), std::move(provider));
 }
 
 } // namespace huginn::identity

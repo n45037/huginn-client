@@ -1,10 +1,10 @@
 # Architecture
 
-Status: C01–C04 complete. The build, the themed shell, the portable identity
-with keychain and vault storage, the onboarding flow, configuration, logging,
-crash handling, the voice engine boundary with a real libwebrtc backend, and the
-test and CI harness exist. Protocol, network, store, and voice session code
-arrive in later chunks.
+Status: C01–C05 complete. The build, the themed shell, the portable identity
+with keychain and vault storage, discovery and authentication, the flock
+directory, the Connect dialog, configuration, logging, crash handling, the
+voice engine boundary with a real libwebrtc backend, and the test and CI harness
+exist. The gateway, store, and session controller arrive in C06–C07.
 
 ## Goals
 
@@ -212,12 +212,14 @@ null or WebRTC engine according to the build feature. C03 adds
 `tests/widgets/baselines/<platform>/`, and `scripts/perf.sh` with the hidden
 `--startup-probe`. Later chunks add targets to the same CTest run.
 
-## Implemented at C04
+## Implemented at C05
 
 ```text
+src/core/api/*                 HTTP, discovery, auth, flock, connect service
 src/core/build_info.*          client, Qt, and protocol versions
 src/core/identity/*            Ed25519, BIP39, keychain, vault, manager
 src/core/voice/*               VoiceEngine boundary, null engine, WebRTC engine
+src/model/connection_service.h UI-facing connect contract
 src/model/identity_service.h   UI-facing identity contract
 src/model/shell_state.h        UI-facing connection and shell value types
 src/app/config.*               TOML + HUGINN_* overrides with validation
@@ -227,17 +229,19 @@ src/app/paths.*                platform config and data paths, 0700 data dir
 src/app/main.cpp               argument handling, theme, startup, wiring
 src/ui/theme.*                 light/dark tokens, palette, style sheet, font
 src/ui/main_window.*           themed shell: menus, tree, tabs, chat, voice
-src/ui/dialogs/*               onboarding and identity dialogs
+src/ui/dialogs/*               onboarding, identity, and connect dialogs
 tests/unit/*                   identity, vault, config, logging, crash, voice
-tests/widgets/*                shell and onboarding tests, screenshot baselines
+tests/integration/*            fake HTTP nest/flock, discovery, auth, flock
+tests/widgets/*                shell, onboarding, connect dialog, baselines
 ports/pffft/*                  pffft overlay pinned to the WebRTC Chromium copy
 scripts/*                      bootstrap, spec sync, docs/header/layer checks
 scripts/perf.sh                startup probe measurement
 .github/workflows/ci.yml       check, docs, contract, and voice-spike jobs
 ```
 
-The shell renders plain snapshots and the identity is local. The network,
-protocol, store, session, and voice session code are not present yet.
+The shell renders plain snapshots, the identity is local, and the Connect
+dialog performs discovery and authentication asynchronously. The gateway,
+store, session controller, and voice session code are not present yet.
 `HUGINN_VOICE=ON` proves the media stack; C10 builds the session.
 
 ## Cross-repo contracts

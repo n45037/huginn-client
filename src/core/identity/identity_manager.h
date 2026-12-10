@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "core/identity/identity.h"
 #include "core/identity/secure_store.h"
 #include "model/identity_service.h"
 
@@ -38,6 +39,11 @@ public:
     [[nodiscard]] bool create(QString* recoveryPhrase, QString* error) override;
     [[nodiscard]] bool restore(const QString& recoveryPhrase, QString* error) override;
     [[nodiscard]] bool persist(QString* error) override;
+
+    /// Internal wiring for the app: the connect service signs with the identity
+    /// and stores tokens through the same secure store.
+    [[nodiscard]] const Identity* identity() const;
+    [[nodiscard]] SecureStore& secureStore();
 
 private:
     explicit IdentityManager(std::unique_ptr<SecureStore> store);

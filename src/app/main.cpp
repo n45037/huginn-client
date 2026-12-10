@@ -18,10 +18,14 @@
 #include "app/crash_handler.h"
 #include "app/logging.h"
 #include "app/paths.h"
+#include "core/api/connect_service.h"
 #include "core/build_info.h"
 #include "core/identity/identity_manager.h"
 #include "core/identity/secure_store.h"
 #include "core/voice/voice_engine.h"
+#include "model/connection_service.h"
+#include "model/shell_state.h"
+#include "ui/dialogs/connect_dialog.h"
 #include "ui/dialogs/identity_dialog.h"
 #include "ui/dialogs/onboarding_dialog.h"
 #include "ui/main_window.h"
@@ -133,8 +137,8 @@ int main(int argc, char* argv[]) {
     QString storeError;
     std::unique_ptr<huginn::identity::SecureStore> store;
     if (config.keyStore == QStringLiteral("file")) {
-        store = huginn::identity::createVaultStore(
-            config.dataDir + QStringLiteral("/identity.vault"), passphraseProvider, &storeError);
+        store = huginn::identity::createVaultStore(config.dataDir + QStringLiteral("/secure"),
+                                                   passphraseProvider, &storeError);
     } else {
         store = huginn::identity::createKeychainStore(&storeError);
         if (!store) {
@@ -162,6 +166,9 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    auto* connectService = new huginn::api::ConnectService(
+        *identityManager->identity(), identityManager->secureStore(), config.flocks, &application);
+
     const auto voice = huginn::voice::create_voice_engine();
     qInfo().noquote() << huginn::build_info::summary();
     qInfo().noquote() << "voice backend:" << voice->backendName()
@@ -177,6 +184,18 @@ int main(int argc, char* argv[]) {
         huginn::ui::IdentityDialog dialog(*identityManager, &window);
         dialog.exec();
     });
+    QObject::connect(&window, &MainWindow::connectRequested, &window, [&window, connectService] {
+        huginn::ui::ConnectDialog dialog(*connectService, &window);
+        dialog.exec();
+    });
+    QObject::connect(connectService, &huginn::model::ConnectionService::connected, &window,
+                     [&window](const huginn::model::ConnectResult& result) {
+                         huginn::model::ShellState state;
+                         state.connection = huginn::model::ConnectionState::Online;
+                         state.nestName = result.nestName;
+                         state.userName = result.displayName;
+                         window.setShellState(state);
+                     });
     window.show();
 
     if (startupProbe) {

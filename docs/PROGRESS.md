@@ -1,20 +1,21 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
+Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C04 Identity and onboarding:
-  Ed25519 + BIP39 identity, qtkeychain and Argon2id vault storage, onboarding
-  and identity dialogs, and the identity tests.
-- **Current chunk:** C04 — Identity and onboarding. **Status: complete.**
-- **Next chunk:** C05 — Discovery, authentication, directory, Connect dialog.
-- **Exact next task:** read the materialized `plans/05-connect.md`, then start
-  C05 Task 1 (HTTP client and discovery).
+- **Last session:** 2026-12-10 — completed C05: HTTPS-only HTTP client,
+  discovery and version negotiation, challenge-response authentication with
+  token storage, flock directory search, and the Connect dialog.
+- **Current chunk:** C05 — Discovery, authentication, directory, Connect
+  dialog. **Status: complete.**
+- **Next chunk:** C06 — Gateway client and connection state.
+- **Exact next task:** materialize `plans/06-gateway.md` from the chunk index in
+  `docs/PLAN.md`, then start C06 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers (53 source files), layers, and clang-format pass.
-  - `make test`: 10 of 10 Qt Test targets pass, including the identity, vault,
-    onboarding, and widget tests.
+  - `make lint`: headers (72 source files), layers, and clang-format pass.
+  - `make test`: 14 of 14 Qt Test targets pass, including discovery, auth,
+    flock, identity, vault, onboarding, connect dialog, and widget tests.
   - `make docs-check`: 23 Markdown files, 78 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
@@ -39,7 +40,8 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   [48622140883](https://github.com/n45037/huginn-client/actions/runs/48622140883)
   is green on macOS, Linux, and Windows.
 - The C03 and C04 push runs are green on all three platforms, including the
-  qtkeychain 0.18.0 build and `libsecret-1-dev` on Linux. The latest full run is
+  qtkeychain 0.18.0 build and `libsecret-1-dev` on Linux. The latest validated
+  full run is
   [48642119633](https://github.com/n45037/huginn-client/actions/runs/48642119633).
 - **Voice-spike CI is not green yet.** The manual `voice-spike` job
   (`workflow_dispatch`) needs its first successful hosted run:
@@ -101,6 +103,20 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   once, requires a written-down confirmation and words 5, 13, and 21, then
   persists. Restore validates the phrase before saving. Cancel exits without
   writing. Tools/Identity shows only the public key.
+- **HTTP and discovery:** `src/core/api` uses `QNetworkAccessManager` with
+  HTTPS-only (loopback HTTP for tests), no redirects, a 15 s timeout, a 1 MiB
+  response cap, and a typed `ApiError` that never keeps the body. Discovery
+  enforces same-origin API and gateway URLs and chooses REST v1 / gateway 1.
+- **Authentication:** challenge, verify, register, refresh, and logout over the
+  exact canonical bytes `HUGINN-AUTH-V1\n<nest_id>\n<challenge>`. Token pairs
+  are stored in the secure store under `session.<hash>` bound to the public key
+  and origin. Logout clears them regardless of the server response.
+- **Directory:** flock well-known validation and `/api/v1/nests` search with
+  query, limit, delisted filtering, and typed results. Direct nest addresses
+  work with zero flocks configured.
+- **Connect dialog:** address, username for new accounts, invite code, progress,
+  errors, and directory results. The app owns the service; the dialog drives it
+  through `model::ConnectionService` and never touches the network itself.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -167,8 +183,11 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   `libasound2-dev` and `libltdl-dev`; macOS needs `nasm`;
   Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
   before the workflow installed `libltdl-dev`.
-- **No protocol, network, store, or session code.** C05–C09. Tokens are not
-  stored yet; C05 adds them to the secure store bound to the key and origin.
+- **No gateway, store, or session controller.** The Connect flow authenticates
+  and stores tokens, but the client does not keep a connection, hydrate state,
+  or start voice. C06–C07.
+- **Live suite.** No disposable nest/flock was available, so `make live-test`
+  was not run. The fake in-process servers cover discovery, auth, and flock.
 - **The vault is not unlockable without its passphrase.** There is no reset; the
   recovery phrase is the only backup.
 - **Keychain sync and reset policy are not implemented.** Losing the keychain
@@ -181,7 +200,7 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
 - **Startup baseline is 311 ms in a Debug offscreen build.** The 300 ms budget
   applies to release; about 200 ms is Qt font alias population in offscreen
   mode. C13 measures release and tunes.
-- **No live suite.** `make live-test` fails by design until C05.
+- **No live suite.** `make live-test` fails by design until C07.
 - **No performance baseline.** `make perf` fails by design until C03.
 - **No packaging.** `make package` fails by design until C13. The release voice
   binary is 23 MB unstripped and 19 MB stripped before Qt libraries.
@@ -264,6 +283,15 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
 - **The identity is loaded synchronously before the window.** qtkeychain uses a
   nested event loop. A keychain that never answers blocks startup; C06 may add
   a splash or move it. Do not call it from a paint or audio callback.
+- **The fake HTTP server is loopback-only.** Integration tests use
+  `FakeHttpServer` with `http://127.0.0.1:<port>`; `HttpClient` allows plain
+  HTTP only on loopback. Do not weaken that check for remote test hosts.
+- **Moc cannot parse `//` inside a raw string literal.** A raw JSON fixture
+  containing `https://` makes `moc` report "No relevant classes found" and the
+  test link fails with a missing vtable. Insert the scheme with `.arg()` or use
+  a normal string; `test_flock.cpp` shows the workaround.
+- **`ApiError::isError()` is true only when `code` is non-empty.** A default
+  error is a success. Do not key error handling on the default `status == 0`.
 - **The BIP39 wordlist is a vendored data file.** `bip39_english.inc` keeps the
   upstream MIT notice and does not carry the AGPL header; this is the only
   source-tree exception and is recorded here and in the notices.
@@ -303,7 +331,7 @@ make headers-check
 make spec-check
 make sync-spec
 make perf                       # startup probe median
-make live-test                  # fails until C05, by design
+make live-test                  # fails until C07, by design
 make package                    # fails until C13, by design
 ```
 
@@ -367,8 +395,8 @@ ctest --test-dir build/voice --output-on-failure
 | Tests | 9 unit + 2 widget targets, CTest, offscreen; voice and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C04 complete |
-| Next | C05 |
+| Current chunk | C05 complete |
+| Next | C06 |
 
 ## Chunk status
 
@@ -379,7 +407,7 @@ ctest --test-dir build/voice --output-on-failure
 | C02 Voice stack spike | complete | C02 commit |
 | C03 Design system and static shell | complete | C03 commit |
 | C04 Identity and onboarding | complete | C04 commit |
-| C05 Discovery, authentication, directory, Connect dialog | not started | — |
+| C05 Discovery, authentication, directory, Connect dialog | complete | C05 commit |
 | C06 Gateway client and connection state | not started | — |
 | C07 Local store and session controller | not started | — |
 | C08 Channel tree and community state | not started | — |
@@ -391,6 +419,19 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C05 Discovery, authentication, Connect dialog
+- Generalised the secure store to named secrets; the vault is now
+  `<data dir>/secure/<name>.vault` and keychain keys are `huginn.<name>`.
+- Added `src/core/api`: HTTPS-only HTTP client with typed errors, discovery and
+  version negotiation, challenge/verify/register/refresh/logout with token
+  storage, and flock well-known/search.
+- Added `model::ConnectionService`, the core `ConnectService`, the Connect
+  dialog, and app wiring. A successful connect updates the shell to the online
+  state.
+- Added a loopback fake HTTP server and `test_discovery`, `test_auth`,
+  `test_flock`, and `test_connect_dialog`. `make check` is green with 14 tests.
+- Documented the live-test gap: no disposable nest or flock is available.
 
 ### 2026-12-10 — C04 Identity and onboarding
 - Added `src/core/identity/mnemonic.*` and `identity.*`: libsodium Ed25519,
