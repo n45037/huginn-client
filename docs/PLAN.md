@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C05 complete; C06 not started
+Status: C01–C06 complete; C07 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -344,7 +344,7 @@ map.
 | C03 Design system and static shell | complete | `plans/03-shell.md` |
 | C04 Identity and onboarding | complete | `plans/04-identity.md` |
 | C05 Discovery, authentication, directory, Connect dialog | complete | `plans/05-connect.md` |
-| C06 Gateway client and connection state | not started | `plans/06-gateway.md` |
+| C06 Gateway client and connection state | complete | `plans/06-gateway.md` |
 | C07 Local store and session controller | not started | `plans/07-store-session.md` |
 | C08 Channel tree and community state | not started | `plans/08-tree.md` |
 | C09 Chat view and composer | not started | `plans/09-chat.md` |
@@ -394,7 +394,7 @@ New ADRs live in `docs/adr/`:
 - 0001 — Qt 6 Widgets as the UI toolkit, with LGPL compliance (accepted, C01).
 - 0002 — Voice media stack: libwebrtc through vcpkg (accepted, C02).
 - 0003 — CMake, vcpkg manifest, and pinned Qt (accepted, C01).
-- 0004 — Threads and the session controller (C06).
+- 0004 — Threads and the session controller (accepted, C06).
 - 0005 — Cache schema and outbox (C07).
 - 0006 — Keychain with an encrypted-file fallback (C04).
 - 0007 — Chat rendering with item delegates and rich text documents (C09).
@@ -424,5 +424,8 @@ New ADRs live in `docs/adr/`:
   ADR 0006 is accepted.
 - C05 is complete: discovery and version negotiation, challenge-response
   authentication, token storage, flock search, and the Connect dialog.
-  `make check` is green with 14 tests. Next: C06.
+- C06 is complete: the gateway v1 handshake, heartbeat acknowledgements,
+  sequenced dispatch with a gap-safe reconnect, resume, backoff, and the shell
+  connection state. ADR 0004 is accepted.
+- `make check` is green locally on macOS arm64 with 15 tests. Next: C07.
 

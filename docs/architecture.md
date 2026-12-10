@@ -1,10 +1,11 @@
 # Architecture
 
-Status: C01–C05 complete. The build, the themed shell, the portable identity
+Status: C01–C06 complete. The build, the themed shell, the portable identity
 with keychain and vault storage, discovery and authentication, the flock
-directory, the Connect dialog, configuration, logging, crash handling, the
-voice engine boundary with a real libwebrtc backend, and the test and CI harness
-exist. The gateway, store, and session controller arrive in C06–C07.
+directory, the Connect dialog, the gateway client with resume and backoff,
+configuration, logging, crash handling, the voice engine boundary with a real
+libwebrtc backend, and the test and CI harness exist. The store and session
+controller arrive in C07.
 
 ## Goals
 
@@ -212,11 +213,12 @@ null or WebRTC engine according to the build feature. C03 adds
 `tests/widgets/baselines/<platform>/`, and `scripts/perf.sh` with the hidden
 `--startup-probe`. Later chunks add targets to the same CTest run.
 
-## Implemented at C05
+## Implemented at C06
 
 ```text
 src/core/api/*                 HTTP, discovery, auth, flock, connect service
 src/core/build_info.*          client, Qt, and protocol versions
+src/core/gateway/*             v1 handshake, heartbeat, dispatch, resume, backoff
 src/core/identity/*            Ed25519, BIP39, keychain, vault, manager
 src/core/voice/*               VoiceEngine boundary, null engine, WebRTC engine
 src/model/connection_service.h UI-facing connect contract
@@ -231,7 +233,7 @@ src/ui/theme.*                 light/dark tokens, palette, style sheet, font
 src/ui/main_window.*           themed shell: menus, tree, tabs, chat, voice
 src/ui/dialogs/*               onboarding, identity, and connect dialogs
 tests/unit/*                   identity, vault, config, logging, crash, voice
-tests/integration/*            fake HTTP nest/flock, discovery, auth, flock
+tests/integration/*            fake HTTP nest/flock and WebSocket gateway
 tests/widgets/*                shell, onboarding, connect dialog, baselines
 ports/pffft/*                  pffft overlay pinned to the WebRTC Chromium copy
 scripts/*                      bootstrap, spec sync, docs/header/layer checks
@@ -239,10 +241,11 @@ scripts/perf.sh                startup probe measurement
 .github/workflows/ci.yml       check, docs, contract, and voice-spike jobs
 ```
 
-The shell renders plain snapshots, the identity is local, and the Connect
-dialog performs discovery and authentication asynchronously. The gateway,
-store, session controller, and voice session code are not present yet.
-`HUGINN_VOICE=ON` proves the media stack; C10 builds the session.
+The shell renders plain snapshots, the identity is local, the Connect dialog
+performs discovery and authentication asynchronously, and the gateway keeps a
+live connection with resume and backoff. The store, session controller, and
+voice session code are not present yet. `HUGINN_VOICE=ON` proves the media
+stack; C10 builds the session.
 
 ## Cross-repo contracts
 

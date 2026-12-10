@@ -10,11 +10,11 @@ implements that contract; it does not define it.
 
 ## Status
 
-C01–C05 are complete against protocol `1.0.0-rc.2`. The repository builds a
+C01–C06 are complete against protocol `1.0.0-rc.2`. The repository builds a
 C++20/Qt 6.12 application with the themed TeamSpeak-style shell, a portable
 Ed25519 identity with a 24-word recovery phrase and keychain or vault storage,
 `--version` and `--help`, TOML configuration with environment overrides, stderr
-logging with secret redaction, a crash log, fourteen Qt Test targets, offscreen
+logging with secret redaction, a crash log, fifteen Qt Test targets, offscreen
 screenshot baselines, a startup probe, and CI on macOS, Linux, and Windows.
 `HUGINN_VOICE=ON` adds the pinned libwebrtc engine; the default build stays
 light with the null engine. First run creates or restores the identity. ADR 0001, ADR 0002, and ADR 0003 record the

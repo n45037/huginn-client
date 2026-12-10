@@ -12,7 +12,7 @@ history and are not copied; they are reachable in the archived
 | [0001](0001-qt-widgets.md) | Qt 6 Widgets as the UI toolkit, with LGPL compliance | C01 | accepted |
 | [0002](0002-voice-stack.md) | Voice media stack: libwebrtc through vcpkg | C02 | accepted |
 | [0003](0003-build-toolchain.md) | CMake, vcpkg manifest, and pinned Qt | C01 | accepted |
-| 0004 | Threads and the session controller | C06 | not started |
+| [0004](0004-threads-session.md) | Threads and the session controller | C06 | accepted |
 | 0005 | Cache schema and outbox | C07 | not started |
 | [0006](0006-keychain-vault.md) | Keychain with an encrypted-file fallback | C04 | accepted |
 | 0007 | Chat rendering with item delegates and rich text documents | C09 | not started |

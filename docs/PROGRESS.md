@@ -1,22 +1,22 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
+Updated: 2026-12-10 by OpenCode (C06 Gateway client and connection state)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C05: HTTPS-only HTTP client,
-  discovery and version negotiation, challenge-response authentication with
-  token storage, flock directory search, and the Connect dialog.
-- **Current chunk:** C05 — Discovery, authentication, directory, Connect
-  dialog. **Status: complete.**
-- **Next chunk:** C06 — Gateway client and connection state.
-- **Exact next task:** materialize `plans/06-gateway.md` from the chunk index in
-  `docs/PLAN.md`, then start C06 Task 1.
+- **Last session:** 2026-12-10 — completed C06: the gateway v1 client with
+  HELLO → IDENTIFY → READY, heartbeat acknowledgements, sequenced dispatch,
+  resume, backoff, close-code handling, and the shell connection state.
+- **Current chunk:** C06 — Gateway client and connection state. **Status:
+  complete.**
+- **Next chunk:** C07 — Local store and session controller.
+- **Exact next task:** materialize `plans/07-store-session.md` from the chunk
+  index in `docs/PLAN.md`, then start C07 Task 1.
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers (72 source files), layers, and clang-format pass.
-  - `make test`: 14 of 14 Qt Test targets pass, including discovery, auth,
-    flock, identity, vault, onboarding, connect dialog, and widget tests.
-  - `make docs-check`: 23 Markdown files, 76 links, 21 guide sections, protocol
+  - `make lint`: headers (75 source files), layers, and clang-format pass.
+  - `make test`: 15 of 15 Qt Test targets pass, including gateway, discovery,
+    auth, flock, identity, vault, onboarding, connect dialog, and widget tests.
+  - `make docs-check`: 25 Markdown files, 77 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
@@ -99,6 +99,19 @@ Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
 - **Connect dialog:** address, username for new accounts, invite code, progress,
   errors, and directory results. The app owns the service; the dialog drives it
   through `model::ConnectionService` and never touches the network itself.
+- **Gateway:** `src/core/gateway` implements the v1 lifecycle. HELLO values
+  are read per connection; IDENTIFY carries the token, version `1`, and
+  `media.v1`; READY resets the sequence and heartbeat state; DISPATCH applies
+  only `expected` sequence values; duplicates are ignored and a gap closes and
+  reconnects with the resume token. Heartbeats carry a non-decreasing `ack_seq`
+  after processing. Backoff starts at 1 s, doubles to 60 s, and adds ±20%
+  jitter.
+- **Close handling:** 1000 stops; 1001/4004/4008/4011 reconnect; 4009 waits at
+  least 10 s; 4001 marks incompatible; 4002/4010 emit an auth rejection; 4003
+  is fatal; unknown 4xxx is non-retryable.
+- **Connection state:** the app starts the gateway after authentication and
+  maps its signals to the shell. `READY.resumed` false emits a resync request
+  for C07; the gateway never resets the UI state by itself.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -165,9 +178,12 @@ Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
   `libasound2-dev` and `libltdl-dev`; macOS needs `nasm`;
   Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
   before the workflow installed `libltdl-dev`.
-- **No gateway, store, or session controller.** The Connect flow authenticates
-  and stores tokens, but the client does not keep a connection, hydrate state,
-  or start voice. C06–C07.
+- **No store or session controller.** The gateway keeps a connection and
+  dispatches events, but nothing persists them, sends an outbox, or hydrates
+  the UI from cache. C07. A `resyncRequired` signal currently has no consumer.
+- **No voice session.** C10–C11.
+- **Reconnect state is in memory only.** Resume tokens and the last sequence
+  are lost on restart, so a restart always starts a fresh gateway session.
 - **Live suite.** No disposable nest/flock was available, so `make live-test`
   was not run. The fake in-process servers cover discovery, auth, and flock.
 - **The vault is not unlockable without its passphrase.** There is no reset; the
@@ -265,6 +281,19 @@ Updated: 2026-12-10 by OpenCode (C05 Discovery, authentication, Connect dialog)
 - **The identity is loaded synchronously before the window.** qtkeychain uses a
   nested event loop. A keychain that never answers blocks startup; C06 may add
   a splash or move it. Do not call it from a paint or audio callback.
+- **The gateway test takes about five seconds.** Backoff is 1 s with jitter and
+  the test waits for a second socket; keep the suite timeout above the CTest
+  five-minute default. Do not reduce backoff below the spec's 1 s minimum just
+  to speed a test.
+- **Do not acknowledge on receipt.** The gateway's `ack_seq` defines the resume
+  point. C06 advances it after emitting the event; C07 must move the
+  acknowledgement after the cache write.
+- **A sequence gap must not be applied.** Close and reconnect with the resume
+  token. If the resume is rejected, `READY.resumed` false and `resyncRequired`
+  tell C07 to refetch through REST.
+- **QWebSocket is thread-affine.** C06 keeps it on the GUI thread as ADR 0004's
+  documented exception. C07 must stop the socket before moving the object to the
+  session thread.
 - **The fake HTTP server is loopback-only.** Integration tests use
   `FakeHttpServer` with `http://127.0.0.1:<port>`; `HttpClient` allows plain
   HTTP only on loopback. Do not weaken that check for remote test hosts.
@@ -377,8 +406,8 @@ ctest --test-dir build/voice --output-on-failure
 | Tests | 9 unit + 2 widget targets, CTest, offscreen; voice and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C05 complete |
-| Next | C06 |
+| Current chunk | C06 complete |
+| Next | C07 |
 
 ## Chunk status
 
@@ -390,7 +419,7 @@ ctest --test-dir build/voice --output-on-failure
 | C03 Design system and static shell | complete | C03 commit |
 | C04 Identity and onboarding | complete | C04 commit |
 | C05 Discovery, authentication, directory, Connect dialog | complete | C05 commit |
-| C06 Gateway client and connection state | not started | — |
+| C06 Gateway client and connection state | complete | C06 commit |
 | C07 Local store and session controller | not started | — |
 | C08 Channel tree and community state | not started | — |
 | C09 Chat view and composer | not started | — |
@@ -401,6 +430,19 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C06 Gateway client and connection state
+- Added `src/core/gateway/gateway_client.*`: HELLO validation, IDENTIFY,
+  READY, heartbeat acknowledgements, DISPATCH sequence gating, duplicate
+  suppression, resume, backoff, payload limits, and close-code handling.
+- Added `ConnectService::sessionEstablished` so the app starts the gateway
+  without exposing tokens to the model/UI layer.
+- Wired gateway states to the shell; `READY.resumed` false emits
+  `resyncRequired` for C07.
+- Added a fake `QWebSocketServer` and `test_gateway` covering handshake,
+  dispatch, heartbeat ack, gap reconnect, auth stop, resume, and unsupported
+  version. `make check` is green with 15 tests.
+- Wrote ADR 0004 for the session thread and service ownership.
 
 ### 2026-12-10 — C05 Discovery, authentication, Connect dialog
 - Generalised the secure store to named secrets; the vault is now
