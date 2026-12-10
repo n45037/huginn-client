@@ -47,9 +47,21 @@ Updated: 2026-12-10 by OpenCode (C02 Voice stack spike)
     [48622244104](https://github.com/n45037/huginn-client/actions/runs/48622244104))
     failed the Linux configure: `libxcrypt` needs `ltdl` headers. The workflow
     now installs `libltdl-dev`.
-  - A follow-up dispatch after `a85d06a` is the run to watch. Its numbers go
-    into ADR 0002 and this file. Until it passes, treat Linux and Windows voice
-    builds as unverified.
+  - The third dispatch (run
+    [48625486359](https://github.com/n45037/huginn-client/actions/runs/48625486359))
+    passed the Ubuntu cold configure and dependency install in 37m23s and the
+    app build in 24s. That proves `webrtc_voice_engine.cpp` compiles and links
+    with GCC and the Linux audio dependencies. At hand-off the Ubuntu warm
+    configure, tests, and sizes were still running; Windows was still in its
+    cold configure; the macOS job was cancelled in the queue. Numbers are not
+    in ADR 0002 yet.
+  - The Ubuntu warm configure step appears to rebuild the port instead of
+    restoring from `VCPKG_DEFAULT_BINARY_CACHE` (local warm configure is 7.8 s).
+    Investigate the CI cache wiring before trusting the warm CI number. The
+    cold number and the compile/link proof are the useful results.
+  - Until the run is green, treat the hosted Linux and Windows voice builds as
+    partially verified: Linux configure/build passed, Linux tests and all
+    Windows steps are pending.
 - **Git:** C02 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 
@@ -320,10 +332,11 @@ ctest --test-dir build/voice --output-on-failure
 - Added a manual three-platform `voice-spike` CI job with binary caching,
   cold and warm time summaries, and size output.
 - CI iteration: scoped the concurrency group by event type after a push
-  cancelled the first dispatch, and installed `libltdl-dev` after the first
-  Linux configure failed in `libxcrypt`. The C02 push checks are green on all
-  three platforms; the first successful manual voice-spike run is still
-  pending.
+  cancelled the first dispatch, installed `libltdl-dev` after the first Linux
+  configure failed in `libxcrypt`, and added a warm configure measurement.
+  The C02 push checks are green on all three platforms. The third manual
+  dispatch passed the Ubuntu cold configure and build; its warm/test steps and
+  the Windows job were still running at hand-off.
 - Wrote ADR 0002 and updated PLAN, architecture, README, CHANGELOG,
   THIRD_PARTY_NOTICES, and this hand-off.
 - Verified `make check`, `make voice-check`, `make docs-check`, both

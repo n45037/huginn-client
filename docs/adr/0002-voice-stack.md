@@ -83,10 +83,15 @@ libdatachannel stack named in `docs/PLAN.md`.
 | `huginn-client`, `HUGINN_VOICE=ON`, debug | 76 MB |
 | `huginn-client`, `HUGINN_VOICE=ON`, release | 23 MB unstripped, 19 MB stripped |
 | `test_voice_engine`, voice build | passes in 1.2 s offscreen; the factory creates and tears down the Core Audio device |
+| Linux x64 cold configure and dependencies, GitHub Actions | 37m23s; app build 24s; compiles and links with GCC |
+| Linux x64 warm configure, GitHub Actions | still running at hand-off; appears to rebuild instead of using the binary cache |
+| Windows x64, GitHub Actions | cold configure still running at hand-off |
 
 Cold numbers include source downloads on the development machine and both
 debug and release configurations, which vcpkg builds by default. Linux and
-Windows record their numbers in the manual `voice-spike` workflow.
+Windows record their numbers in the manual `voice-spike` workflow. The third
+hosted dispatch proved the Linux compile and link; its warm, test, and size
+steps and the Windows build were still running when this ADR was committed.
 
 ## Alternatives considered
 
