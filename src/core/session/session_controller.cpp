@@ -62,6 +62,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
                     syncCommunity();
                     flushOutbox();
                 } else if (voiceSession_.has_value()) {
+                    stopVoicePeer();
                     voiceSession_.reset();
                     emit voiceLeft();
                 }
@@ -90,6 +91,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
                         voiceSession_->sessionId) {
                     return;
                 }
+                handleVoiceSignal(data);
                 emit voiceSignalReceived(data);
             });
     connect(&gateway_, &gateway::GatewayClient::authRejected, this,
@@ -355,6 +357,7 @@ void SessionController::joinVoice(const QString& channelId, bool selfMute, bool 
                            }
                            voiceSession_ = std::move(session);
                            emit voiceJoined(*voiceSession_);
+                           startVoicePeer();
                        });
 }
 
@@ -363,8 +366,117 @@ void SessionController::leaveVoice() {
         const QString channelId = voiceSession_->channelId;
         nestApi_.leaveVoice(discovery_.apiBaseUrl, tokens_.accessToken, channelId,
                             [](api::ApiError) {});
+        stopVoicePeer();
         voiceSession_.reset();
         emit voiceLeft();
+    }
+}
+
+void SessionController::startVoicePeer() {
+    if (!voiceSession_.has_value() || voicePeer_ != nullptr) {
+        return;
+    }
+    if (!voiceEngine_) {
+        voiceEngine_ = voice::create_voice_engine();
+    }
+    if (!voiceEngine_ || !voiceEngine_->available()) {
+        emit errorOccurred(QStringLiteral("Voice is not available in this build."));
+        return;
+    }
+    voice::VoicePeerConfig config;
+    config.polite = voiceSession_->polite;
+    config.selfMute = voiceSession_->selfMute;
+    config.selfDeaf = voiceSession_->selfDeaf;
+    for (const auto& server : voiceSession_->iceServers) {
+        config.iceUrls.append(server.urls);
+        if (config.iceUsername.isEmpty() && !server.username.isEmpty()) {
+            config.iceUsername = server.username;
+            config.iceCredential = server.credential;
+        }
+    }
+    config.maxBitrateBps = 64000;
+    voice::VoicePeerCallbacks callbacks;
+    callbacks.localDescription = [this](const QString& type, const QString& negotiationId,
+                                        const QString& sdp) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, type, negotiationId, sdp] {
+                if (!voiceSession_.has_value()) {
+                    return;
+                }
+                QJsonObject data;
+                data[QStringLiteral("voice_session_id")] = voiceSession_->sessionId;
+                data[QStringLiteral("type")] = type;
+                data[QStringLiteral("negotiation_id")] = negotiationId;
+                data[QStringLiteral("sdp")] = sdp;
+                gateway_.sendVoiceSignal(data);
+            },
+            Qt::QueuedConnection);
+    };
+    callbacks.localCandidate = [this](const QString& negotiationId, const QJsonObject& candidate) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, negotiationId, candidate] {
+                if (!voiceSession_.has_value()) {
+                    return;
+                }
+                QJsonObject data;
+                data[QStringLiteral("voice_session_id")] = voiceSession_->sessionId;
+                data[QStringLiteral("type")] = QStringLiteral("ice");
+                data[QStringLiteral("negotiation_id")] = negotiationId;
+                data[QStringLiteral("candidate")] = candidate;
+                gateway_.sendVoiceSignal(data);
+            },
+            Qt::QueuedConnection);
+    };
+    callbacks.error = [this](bool fatal, const QString& message) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, fatal, message] {
+                emit errorOccurred(message);
+                if (fatal) {
+                    leaveVoice();
+                }
+            },
+            Qt::QueuedConnection);
+    };
+    voicePeer_ = voiceEngine_->createPeer(config, std::move(callbacks));
+    if (!voicePeer_) {
+        emit errorOccurred(QStringLiteral("The media peer could not be created."));
+        return;
+    }
+    voicePeer_->start();
+}
+
+void SessionController::stopVoicePeer() {
+    if (voicePeer_) {
+        voicePeer_->close();
+        voicePeer_.reset();
+    }
+}
+
+void SessionController::handleVoiceSignal(const QJsonObject& data) {
+    if (!voicePeer_) {
+        return;
+    }
+    const QString type = data.value(QStringLiteral("type")).toString();
+    const QString negotiationId = data.value(QStringLiteral("negotiation_id")).toString();
+    const QString sdp = data.value(QStringLiteral("sdp")).toString();
+    if (type == QStringLiteral("offer")) {
+        voicePeer_->setRemoteOffer(negotiationId, sdp);
+    } else if (type == QStringLiteral("answer")) {
+        voicePeer_->setRemoteAnswer(sdp);
+    } else if (type == QStringLiteral("ice")) {
+        voicePeer_->addRemoteCandidate(data.value(QStringLiteral("candidate")).toObject());
+    } else if (type == QStringLiteral("error")) {
+        const bool fatal = data.value(QStringLiteral("fatal")).toBool();
+        const QString message = data.value(QStringLiteral("message")).toString();
+        if (!message.isEmpty()) {
+            emit errorOccurred(message);
+        }
+        if (fatal) {
+            leaveVoice();
+        }
     }
 }
 

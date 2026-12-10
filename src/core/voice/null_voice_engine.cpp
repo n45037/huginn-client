@@ -23,6 +23,10 @@ class NullVoiceEngine final : public VoiceEngine {
 public:
     [[nodiscard]] bool available() const override { return false; }
     [[nodiscard]] QString backendName() const override { return QStringLiteral("null"); }
+    [[nodiscard]] std::unique_ptr<VoicePeer> createPeer(const VoicePeerConfig&,
+                                                        VoicePeerCallbacks) override {
+        return nullptr;
+    }
 };
 
 } // namespace

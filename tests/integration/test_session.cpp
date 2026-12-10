@@ -26,6 +26,8 @@
 #include <QTest>
 #include <QThread>
 
+#include <algorithm>
+
 namespace {
 
 constexpr const char* kChannelId = "chn_01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -200,6 +202,19 @@ void SessionTest::joinsAndSignalsVoice() {
 
     session.joinVoice(QStringLiteral("chn_a"), false, false);
     QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+#if HUGINN_VOICE_ENABLED
+    QSignalSpy errors(&session, &huginn::session::SessionController::errorOccurred);
+    QTRY_VERIFY_WITH_TIMEOUT(!gateway.voiceSignals.isEmpty() || errors.count() > 0, 15000);
+    bool sawOffer = false;
+    for (const auto& signal : gateway.voiceSignals) {
+        if (signal.value(QStringLiteral("type")).toString() == QStringLiteral("offer") &&
+            !signal.value(QStringLiteral("sdp")).toString().isEmpty()) {
+            sawOffer = true;
+        }
+    }
+    QVERIFY2(sawOffer, qPrintable(errors.isEmpty() ? QStringLiteral("no offer")
+                                                   : errors.constFirst().at(0).toString()));
+#endif
 
     QJsonObject incoming;
     incoming[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0001");
@@ -218,9 +233,15 @@ void SessionTest::joinsAndSignalsVoice() {
     outgoing[QStringLiteral("negotiation_id")] = QStringLiteral("neg-0001");
     outgoing[QStringLiteral("sdp")] = QStringLiteral("v=0");
     session.sendVoiceSignal(outgoing);
-    QTRY_COMPARE_WITH_TIMEOUT(gateway.voiceSignals.size(), 1, 5000);
-    QCOMPARE(gateway.voiceSignals.at(0).value(QStringLiteral("voice_session_id")).toString(),
-             QStringLiteral("voice-session-0001"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        std::any_of(gateway.voiceSignals.cbegin(), gateway.voiceSignals.cend(),
+                    [](const QJsonObject& signal) {
+                        return signal.value(QStringLiteral("type")).toString() ==
+                                   QStringLiteral("answer") &&
+                               signal.value(QStringLiteral("voice_session_id")).toString() ==
+                                   QStringLiteral("voice-session-0001");
+                    }),
+        5000);
 
     session.leaveVoice();
     QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);

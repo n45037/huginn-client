@@ -7,8 +7,9 @@ Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
 - **Last session:** 2026-12-11 — C10 voice groundwork: voice join/leave REST,
   `VOICE_SIGNAL` transport, session voice state, and the disconnect action.
 - **Current chunk:** C10 — Voice engine. **Status: in progress.**
-- **Exact next task:** C10 Task 2 — the WebRTC media peer (offer/answer, ICE,
-  polite rollback, Opus policy) in `plans/10-voice-engine.md`.
+- **Exact next task:** finish C10 Task 2 in `plans/10-voice-engine.md` — polite
+  rollback, the Opus policy, remote answer/ICE negotiation, and media teardown
+  tests.
 - **Next chunk after C10:** C11 — Voice user experience.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (96 source files), layers, and clang-format pass.
@@ -226,9 +227,11 @@ Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
   beyond the latest page, or unread marker yet.
 - **No member/role UI.** The data is fetched and cached; the member list and
   role colors arrive with the chat/profile work.
-- **Voice media is not wired yet.** Join/leave and signaling transport work,
-  but no PeerConnection, audio track, Opus application, mute/deafen, or device
-  selection exists. That is C10 Task 2–4; C11 owns the voice UI.
+- **Voice media is partially wired.** Join/leave, signaling, a real peer
+  connection with a local audio track, offer, and ICE work; remote
+  offer/answer/ICE are handled. Polite rollback, Opus policy, remote playout
+  verification, mute/deafen wiring, and device selection remain. C11 owns the
+  voice UI.
 - **The session-thread lifecycle has no dedicated long-running test.** The app
   start/stop path and `test_session`'s thread case exercise it; C13 adds a
   stress/reconnect test.
@@ -334,6 +337,13 @@ Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
 - **The chat timeline is a `QListView` with a text-document delegate.** Do not
   switch it to `QTextBrowser`; message content is escaped plain text. Pending,
   edited, and failed markers are model roles.
+- **WebRTC peer calls run on the engine's signaling thread.** `WebRtcVoicePeer`
+  wraps each operation in `Thread::BlockingCall`; callbacks are marshalled to
+  the session thread with `QMetaObject::invokeMethod(..., QueuedConnection)`.
+  Do not call `PeerConnection` methods directly from the session or GUI thread.
+- **`VOICE_SIGNAL` data must include `voice_session_id`.** The gateway client
+  rejects frames without it; the session controller adds it from the active
+  voice session. ICE needs `negotiation_id` too.
 - **The session controller now lives on a `QThread`.** UI intents are queued
   lambdas; never call its methods directly from the GUI thread. Its member
   `GatewayClient`/`HttpClient` are moved explicitly by `relocateTo` because they
@@ -518,8 +528,11 @@ ctest --test-dir build/voice --output-on-failure
   controller voice state; signals are tagged/filtered by session ID and the
   session is dropped on any non-online state.
 - Added the fake-gateway and fake-nest voice tests.
-- Created `plans/10-voice-engine.md`; the media peer, audio controls, and device
-  selection remain.
+- Added the `VoiceEngine` peer boundary and the libwebrtc peer: local audio
+  track, offer/ICE, remote offer/answer/ICE, negotiation IDs, and signaling-thread
+  confinement. The voice-build session test asserts a real SDP offer.
+- Created `plans/10-voice-engine.md`; polite rollback, Opus policy, audio
+  controls, and device selection remain.
 
 ### 2026-12-10 — Disconnect action
 - Enabled Connection → Disconnect and added it to the toolbar whenever a nest

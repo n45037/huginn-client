@@ -33,13 +33,13 @@ Read first: `AGENTS.md`, `docs/PLAN.md` section 10, `docs/PROGRESS.md`,
   and drops the session on any non-online state. Tests cover gateway round trips,
   REST join/leave parsing, and the session flow.
 
-- [ ] **Task 2 — WebRTC media peer.**
-  Extend the `VoiceEngine` boundary and `WebRtcVoiceEngine` to create a peer
-  connection: local audio source/track from the engine's ADM/APM, STUN/TURN from
-  `ice_servers`, offer → local description → `VOICE_SIGNAL`, answer/ICE handling,
-  negotiation IDs, polite-peer rollback, and teardown. Apply the Opus policy.
-  Add an offscreen peer smoke test that negotiates a local offer/answer without a
-  real network.
+- [ ] **Task 2 — WebRTC media peer (in progress).**
+  Done: the `VoiceEngine` peer boundary, local audio source/track, STUN/TURN
+  configuration, offer/local description/ICE through `VOICE_SIGNAL`, remote
+  offer/answer/ICE handling, negotiation IDs, and teardown on the engine's
+  signaling thread. The voice-build session test asserts a real SDP offer.
+  Pending: polite-peer rollback, the Opus policy (frame duration, DTX, FEC,
+  bitrate), and a remote-answer/loopback negotiation test.
 
 - [ ] **Task 3 — Audio controls.**
   Implement self mute/deafen (track enabled, playout stopped), transmission

@@ -16,11 +16,50 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QString>
+#include <QStringList>
+
+#include <functional>
 
 #include <memory>
 
 namespace huginn::voice {
+
+struct VoicePeerConfig {
+    bool polite = true;
+    bool selfMute = false;
+    bool selfDeaf = false;
+    QStringList iceUrls;
+    QString iceUsername;
+    QString iceCredential;
+    int maxBitrateBps = 64000;
+    bool dtx = true;
+    bool fec = true;
+    int frameDurationMs = 20;
+};
+
+struct VoicePeerCallbacks {
+    std::function<void(const QString& type, const QString& negotiationId, const QString& sdp)>
+        localDescription;
+    std::function<void(const QString& negotiationId, const QJsonObject& candidate)> localCandidate;
+    std::function<void(bool fatal, const QString& message)> error;
+};
+
+/// One negotiated media peer. Calls are made on the owner's thread except the
+/// callbacks, which arrive on WebRTC threads and must be marshalled by the
+/// caller.
+class VoicePeer {
+public:
+    virtual ~VoicePeer() = default;
+    virtual void start() = 0;
+    virtual void setRemoteOffer(const QString& negotiationId, const QString& sdp) = 0;
+    virtual void setRemoteAnswer(const QString& sdp) = 0;
+    virtual void addRemoteCandidate(const QJsonObject& candidate) = 0;
+    virtual void setMuted(bool muted) = 0;
+    virtual void setDeafened(bool deafened) = 0;
+    virtual void close() = 0;
+};
 
 /// The media engine boundary. C02 chooses the implementation; C10 implements
 /// the session controller on top of it.
@@ -30,6 +69,8 @@ public:
 
     [[nodiscard]] virtual bool available() const = 0;
     [[nodiscard]] virtual QString backendName() const = 0;
+    [[nodiscard]] virtual std::unique_ptr<VoicePeer> createPeer(const VoicePeerConfig& config,
+                                                                VoicePeerCallbacks callbacks) = 0;
 };
 
 /// Returns the engine selected at build time. Without the `voice` feature this

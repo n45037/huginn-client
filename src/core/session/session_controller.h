@@ -22,6 +22,7 @@
 #include "core/api/nest_api.h"
 #include "core/gateway/gateway_client.h"
 #include "core/store/database.h"
+#include "core/voice/voice_engine.h"
 #include "model/chat_model.h"
 #include "model/community_state.h"
 #include "model/shell_state.h"
@@ -30,6 +31,7 @@
 #include <QObject>
 #include <QString>
 
+#include <memory>
 #include <optional>
 
 class QThread;
@@ -99,6 +101,9 @@ signals:
 
 private:
     void persistDispatch(qint64 sequence, const QString& event, const QJsonObject& data);
+    void startVoicePeer();
+    void stopVoicePeer();
+    void handleVoiceSignal(const QJsonObject& data);
     void syncCommunity();
     void loadCachedCommunity();
     void saveCommunityToCache();
@@ -121,6 +126,8 @@ private:
     bool started_ = false;
     bool outboxBusy_ = false;
     std::optional<api::ApiVoiceSession> voiceSession_;
+    std::unique_ptr<voice::VoiceEngine> voiceEngine_;
+    std::unique_ptr<voice::VoicePeer> voicePeer_;
 };
 
 } // namespace huginn::session
