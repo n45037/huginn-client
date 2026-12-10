@@ -169,13 +169,19 @@ void MainWindow::buildMenus() {
     connect(quitAction, &QAction::triggered, this, &QWidget::close);
 
     auto* connectionMenu = menuBar()->addMenu(tr("&Connection"));
-    auto* connectAction = connectionMenu->addAction(tr("&Connect…"));
-    connectAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
-    connectAction->setToolTip(tr("Connect to a nest (C05)"));
-    connect(connectAction, &QAction::triggered, this, &MainWindow::connectRequested);
-    auto* disconnectAction = connectionMenu->addAction(tr("&Disconnect"));
-    disconnectAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
-    disconnectAction->setEnabled(false);
+    connectAction_ = connectionMenu->addAction(style()->standardIcon(QStyle::SP_DialogOpenButton),
+                                               tr("&Connect…"));
+    connectAction_->setObjectName(QStringLiteral("connectAction"));
+    connectAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
+    connectAction_->setToolTip(tr("Connect to a nest"));
+    connect(connectAction_, &QAction::triggered, this, &MainWindow::connectRequested);
+    disconnectAction_ =
+        connectionMenu->addAction(style()->standardIcon(QStyle::SP_BrowserStop), tr("&Disconnect"));
+    disconnectAction_->setObjectName(QStringLiteral("disconnectAction"));
+    disconnectAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    disconnectAction_->setToolTip(tr("Disconnect from the current nest"));
+    disconnectAction_->setEnabled(false);
+    connect(disconnectAction_, &QAction::triggered, this, &MainWindow::disconnectRequested);
     connectionMenu->addSeparator();
     auto* bookmarksAction = connectionMenu->addAction(tr("&Bookmarks"));
     bookmarksAction->setEnabled(false);
@@ -214,10 +220,8 @@ void MainWindow::buildToolbar() {
     toolbar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     toolbar->setIconSize(QSize(20, 20));
 
-    auto* connectAction =
-        toolbar->addAction(style()->standardIcon(QStyle::SP_DialogOpenButton), tr("Connect"));
-    connectAction->setToolTip(tr("Connect to a nest"));
-    connect(connectAction, &QAction::triggered, this, &MainWindow::connectRequested);
+    toolbar->addAction(connectAction_);
+    toolbar->addAction(disconnectAction_);
 
     auto* bookmarksAction =
         toolbar->addAction(style()->standardIcon(QStyle::SP_DirIcon), tr("Bookmarks"));
@@ -463,6 +467,12 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
     using huginn::model::ConnectionState;
 
     state_ = state.connection;
+    const bool active = state.connection != ConnectionState::Disconnected;
+    connectAction_->setEnabled(!active);
+    disconnectAction_->setEnabled(active);
+    if (!active) {
+        channelModel_->setCommunity({});
+    }
     const bool connected = state.connection == ConnectionState::Online;
     const bool hasNest = !state.nestName.isEmpty();
     setWindowTitle(hasNest ? tr("Huginn — %1").arg(state.nestName) : tr("Huginn"));

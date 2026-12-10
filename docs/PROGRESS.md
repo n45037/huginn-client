@@ -1,6 +1,6 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (C09 Chat view and composer)
+Updated: 2026-12-11 by OpenCode (C09 + disconnect action)
 
 ## Hand-off
 
@@ -147,6 +147,10 @@ Updated: 2026-12-10 by OpenCode (C09 Chat view and composer)
 - **Threads:** the session controller, gateway, HTTP clients, and SQLite run on
   a dedicated `QThread`; UI intents and results are queued. Shutdown stops the
   socket and closes the database on that thread.
+- **Disconnect:** Connection → Disconnect (Ctrl/Cmd+D) and the toolbar action
+  are enabled whenever a connection is active, stop the gateway/session, clear
+  the community/timeline/composer, and return to the welcome page. The stored
+  identity and token pair are kept so the next Connect verifies normally.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -501,6 +505,14 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — Disconnect action
+- Enabled Connection → Disconnect and added it to the toolbar whenever a nest
+  connection is active.
+- The action stops the session controller on its thread; the shell returns to
+  the disconnected welcome, clears the tree/timeline/composer, and keeps the
+  stored identity for the next connect.
+- Widget test covers the action state and the emitted disconnect intent.
 
 ### 2026-12-10 — C09 Chat view and composer
 - Added `NestApi::fetchMessages` and `SessionController::loadChannel` with

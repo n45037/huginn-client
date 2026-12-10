@@ -21,6 +21,7 @@
 #include "ui/main_window.h"
 #include "ui/theme.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -237,6 +238,12 @@ void MainWindowTest::disconnectedShell() {
     auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"));
     auto* composer = window.findChild<QPlainTextEdit*>(QStringLiteral("composer"));
     auto* send = window.findChild<QPushButton*>(QStringLiteral("sendButton"));
+    auto* connectAction = window.findChild<QAction*>(QStringLiteral("connectAction"));
+    auto* disconnectAction = window.findChild<QAction*>(QStringLiteral("disconnectAction"));
+    QVERIFY(connectAction);
+    QVERIFY(disconnectAction);
+    QVERIFY(connectAction->isEnabled());
+    QVERIFY(!disconnectAction->isEnabled());
     QVERIFY(prompt != nullptr);
     QVERIFY(tree != nullptr);
     QVERIFY(prompt->isVisible());
@@ -299,6 +306,16 @@ void MainWindowTest::connectedShell() {
     QCOMPARE(online->text(), QStringLiteral("12 online"));
     QCOMPARE(latency->text(), QStringLiteral("43 ms"));
     QCOMPARE(user->text(), QStringLiteral("Ada on Test Nest"));
+
+    auto* connectAction = window.findChild<QAction*>(QStringLiteral("connectAction"));
+    auto* disconnectAction = window.findChild<QAction*>(QStringLiteral("disconnectAction"));
+    QVERIFY(connectAction);
+    QVERIFY(disconnectAction);
+    QVERIFY(!connectAction->isEnabled());
+    QVERIFY(disconnectAction->isEnabled());
+    QSignalSpy disconnectSpy(&window, &MainWindow::disconnectRequested);
+    disconnectAction->trigger();
+    QCOMPARE(disconnectSpy.count(), 1);
 }
 
 void MainWindowTest::reconnectingShell() {

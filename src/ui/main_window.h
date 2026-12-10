@@ -23,6 +23,7 @@
 #include <QMainWindow>
 #include <QString>
 
+class QAction;
 class QLabel;
 class QListView;
 class QPlainTextEdit;
@@ -60,6 +61,7 @@ public:
 
 signals:
     void connectRequested();
+    void disconnectRequested();
     void identityRequested();
     void settingsRequested();
     void channelSelected(const QString& channelId);
@@ -108,6 +110,8 @@ private:
     QLabel* latencyLabel_ = nullptr;
     QLabel* versionLabel_ = nullptr;
     QLabel* nestBadge_ = nullptr;
+    QAction* connectAction_ = nullptr;
+    QAction* disconnectAction_ = nullptr;
     QString currentChannelId_;
     huginn::model::ConnectionState state_ = huginn::model::ConnectionState::Disconnected;
     bool suppressDraftSignal_ = false;

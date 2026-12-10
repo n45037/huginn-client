@@ -199,6 +199,8 @@ int main(int argc, char* argv[]) {
         huginn::ui::ConnectDialog dialog(*connectService, &window);
         dialog.exec();
     });
+    QObject::connect(&window, &MainWindow::disconnectRequested, session,
+                     [session] { session->stop(); });
     auto sessionNestName = QString();
     auto sessionUserName = QString();
     const auto applyState = [&window, &sessionNestName, &sessionUserName](
