@@ -20,6 +20,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <QJsonDocument>
+#include <QJsonObject>
+
 #include <QUrlQuery>
 
 #include <algorithm>
@@ -154,6 +157,82 @@ void NestApi::fetchMessages(const QUrl& apiBaseUrl, const QString& accessToken,
                 error.message = QStringLiteral("The nest returned an unreadable message list.");
                 callback({}, std::move(error));
             }
+        });
+}
+
+void NestApi::joinVoice(const QUrl& apiBaseUrl, const QString& accessToken,
+                        const QString& channelId, bool selfMute, bool selfDeaf,
+                        std::function<void(ApiVoiceSession, ApiError)> callback) {
+    QUrl url = apiBaseUrl;
+    QString path = url.path();
+    while (path.endsWith(QLatin1Char('/'))) {
+        path.chop(1);
+    }
+    url.setPath(path + QStringLiteral("/channels/") + channelId + QStringLiteral("/voice"));
+    QJsonObject body;
+    body[QStringLiteral("self_mute")] = selfMute;
+    body[QStringLiteral("self_deaf")] = selfDeaf;
+    client_.postJson(
+        url, QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                const auto document = nlohmann::json::parse(response.body.constData());
+                ApiVoiceSession session;
+                session.sessionId =
+                    QString::fromStdString(document.at("voice_session_id").get<std::string>());
+                session.channelId =
+                    QString::fromStdString(document.at("channel_id").get<std::string>());
+                session.userId = QString::fromStdString(document.at("user_id").get<std::string>());
+                session.selfMute = document.value("self_mute", false);
+                session.selfDeaf = document.value("self_deaf", false);
+                session.selfVideo = document.value("self_video", false);
+                session.selfStream = document.value("self_stream", false);
+                session.serverMute = document.value("server_mute", false);
+                session.serverDeaf = document.value("server_deaf", false);
+                session.polite = document.value("polite", true);
+                if (document.contains("media") && document["media"].contains("max_participants")) {
+                    session.maxParticipants = document["media"]["max_participants"].get<int>();
+                }
+                for (const auto& item : document.at("ice_servers")) {
+                    ApiIceServer server;
+                    for (const auto& entry : item.at("urls")) {
+                        server.urls.append(QString::fromStdString(entry.get<std::string>()));
+                    }
+                    if (item.contains("username")) {
+                        server.username =
+                            QString::fromStdString(item["username"].get<std::string>());
+                    }
+                    if (item.contains("credential")) {
+                        server.credential =
+                            QString::fromStdString(item["credential"].get<std::string>());
+                    }
+                    session.iceServers.append(std::move(server));
+                }
+                callback(std::move(session), ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable voice session.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::leaveVoice(const QUrl& apiBaseUrl, const QString& accessToken,
+                         const QString& channelId, std::function<void(ApiError)> callback) {
+    QUrl url = apiBaseUrl;
+    QString path = url.path();
+    while (path.endsWith(QLatin1Char('/'))) {
+        path.chop(1);
+    }
+    url.setPath(path + QStringLiteral("/channels/") + channelId + QStringLiteral("/voice"));
+    client_.deleteResource(
+        url, accessToken.toUtf8(), [callback = std::move(callback)](HttpResponse response) mutable {
+            callback(response.ok() || response.status == 204 ? ApiError{} : response.error);
         });
 }
 

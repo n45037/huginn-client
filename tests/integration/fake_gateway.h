@@ -128,6 +128,8 @@ public:
                                                        QStringLiteral("resume-token-0123456789")))
                                 .toJson(QJsonDocument::Compact)));
                     }
+                } else if (op == QStringLiteral("VOICE_SIGNAL")) {
+                    voiceSignals.append(object.value(QStringLiteral("d")).toObject());
                 } else if (op == QStringLiteral("HEARTBEAT")) {
                     lastAck = object.value(QStringLiteral("d"))
                                   .toObject()
@@ -164,6 +166,7 @@ public:
     QWebSocketServer server_{QStringLiteral("test-gateway"), QWebSocketServer::NonSecureMode};
     QWebSocket* socket_ = nullptr;
     QList<QJsonObject> identifies;
+    QList<QJsonObject> voiceSignals;
     qint64 lastAck = -1;
     int connections = 0;
     bool autoReady_ = true;

@@ -23,6 +23,8 @@
 #include <QUrl>
 #include <QVector>
 
+#include <QMetaType>
+
 #include <functional>
 
 namespace huginn::api {
@@ -64,6 +66,27 @@ struct ApiMessage {
     QString editedAt;
 };
 
+struct ApiIceServer {
+    QStringList urls;
+    QString username;
+    QString credential;
+};
+
+struct ApiVoiceSession {
+    QString sessionId;
+    QString channelId;
+    QString userId;
+    bool selfMute = false;
+    bool selfDeaf = false;
+    bool selfVideo = false;
+    bool selfStream = false;
+    bool serverMute = false;
+    bool serverDeaf = false;
+    bool polite = false;
+    QVector<ApiIceServer> iceServers;
+    int maxParticipants = 0;
+};
+
 struct ApiRole {
     QString id;
     QString name;
@@ -94,8 +117,16 @@ public:
     void fetchMessages(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
                        int limit, std::function<void(QVector<ApiMessage>, ApiError)> callback);
 
+    void joinVoice(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
+                   bool selfMute, bool selfDeaf,
+                   std::function<void(ApiVoiceSession, ApiError)> callback);
+    void leaveVoice(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
+                    std::function<void(ApiError)> callback);
+
 private:
     HttpClient& client_;
 };
 
 } // namespace huginn::api
+
+Q_DECLARE_METATYPE(huginn::api::ApiVoiceSession)

@@ -283,6 +283,12 @@ void GatewayClient::handleMessage(const QString& payload) {
         handleHeartbeat(object.value(QStringLiteral("d")).toObject());
     } else if (op == QStringLiteral("DISPATCH")) {
         handleDispatch(object);
+    } else if (op == QStringLiteral("VOICE_SIGNAL")) {
+        const QJsonObject data = object.value(QStringLiteral("d")).toObject();
+        if (!data.value(QStringLiteral("voice_session_id")).toString().isEmpty() &&
+            !data.value(QStringLiteral("type")).toString().isEmpty()) {
+            emit voiceSignalReceived(data);
+        }
     }
     // Unknown server opcodes are ignored; heartbeats above remain answered.
 }
@@ -401,6 +407,21 @@ void GatewayClient::handleDispatch(const QJsonObject& document) {
         ackScheduled_ = true;
         ackTimer_->start(500);
     }
+}
+
+void GatewayClient::sendVoiceSignal(const QJsonObject& data) {
+    if (!ready_ || !started_ || socket_->state() != QAbstractSocket::ConnectedState) {
+        return;
+    }
+    if (data.value(QStringLiteral("voice_session_id")).toString().isEmpty() ||
+        data.value(QStringLiteral("type")).toString().isEmpty()) {
+        return;
+    }
+    QJsonObject envelope;
+    envelope[QStringLiteral("op")] = QStringLiteral("VOICE_SIGNAL");
+    envelope[QStringLiteral("d")] = data;
+    socket_->sendTextMessage(
+        QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));
 }
 
 void GatewayClient::sendHeartbeatAck() {

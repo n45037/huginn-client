@@ -51,6 +51,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
     qRegisterMetaType<model::CommunityState>("huginn::model::CommunityState");
     qRegisterMetaType<model::ChatMessage>("huginn::model::ChatMessage");
     qRegisterMetaType<QVector<model::ChatMessage>>("QVector<huginn::model::ChatMessage>");
+    qRegisterMetaType<api::ApiVoiceSession>("huginn::api::ApiVoiceSession");
     outboxTimer_->setSingleShot(true);
     connect(outboxTimer_, &QTimer::timeout, this, &SessionController::flushOutbox);
 
@@ -60,6 +61,9 @@ SessionController::SessionController(QString dataDir, QObject* parent)
                 if (state == model::ConnectionState::Online) {
                     syncCommunity();
                     flushOutbox();
+                } else if (voiceSession_.has_value()) {
+                    voiceSession_.reset();
+                    emit voiceLeft();
                 }
             });
     connect(&gateway_, &gateway::GatewayClient::reconnecting, this,
@@ -79,6 +83,15 @@ SessionController::SessionController(QString dataDir, QObject* parent)
         emit resyncRequired();
         syncCommunity();
     });
+    connect(&gateway_, &gateway::GatewayClient::voiceSignalReceived, this,
+            [this](const QJsonObject& data) {
+                if (!voiceSession_.has_value() ||
+                    data.value(QStringLiteral("voice_session_id")).toString() !=
+                        voiceSession_->sessionId) {
+                    return;
+                }
+                emit voiceSignalReceived(data);
+            });
     connect(&gateway_, &gateway::GatewayClient::authRejected, this,
             &SessionController::errorOccurred);
     connect(&gateway_, &gateway::GatewayClient::fatal, this, &SessionController::errorOccurred);
@@ -319,6 +332,49 @@ void SessionController::saveDraft(const QString& channelId, const QString& text)
     if (!error.isEmpty()) {
         emit errorOccurred(error);
     }
+}
+
+void SessionController::joinVoice(const QString& channelId, bool selfMute, bool selfDeaf) {
+    if (channelId.isEmpty()) {
+        return;
+    }
+    if (voiceSession_.has_value() && voiceSession_->channelId == channelId) {
+        return;
+    }
+    leaveVoice();
+    nestApi_.joinVoice(discovery_.apiBaseUrl, tokens_.accessToken, channelId, selfMute, selfDeaf,
+                       [this](api::ApiVoiceSession session, api::ApiError error) {
+                           if (error.isError()) {
+                               if (!voiceSession_.has_value()) {
+                                   emit errorOccurred(
+                                       error.message.isEmpty()
+                                           ? QStringLiteral("Could not join the voice channel.")
+                                           : error.message);
+                               }
+                               return;
+                           }
+                           voiceSession_ = std::move(session);
+                           emit voiceJoined(*voiceSession_);
+                       });
+}
+
+void SessionController::leaveVoice() {
+    if (voiceSession_.has_value()) {
+        const QString channelId = voiceSession_->channelId;
+        nestApi_.leaveVoice(discovery_.apiBaseUrl, tokens_.accessToken, channelId,
+                            [](api::ApiError) {});
+        voiceSession_.reset();
+        emit voiceLeft();
+    }
+}
+
+void SessionController::sendVoiceSignal(const QJsonObject& data) {
+    if (!voiceSession_.has_value()) {
+        return;
+    }
+    QJsonObject signal = data;
+    signal[QStringLiteral("voice_session_id")] = voiceSession_->sessionId;
+    gateway_.sendVoiceSignal(signal);
 }
 
 void SessionController::flushOutbox() {

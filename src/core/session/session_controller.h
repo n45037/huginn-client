@@ -30,6 +30,8 @@
 #include <QObject>
 #include <QString>
 
+#include <optional>
+
 class QThread;
 class QTimer;
 
@@ -71,6 +73,12 @@ public:
     void sendMessage(const QString& channelId, const QString& content);
     void saveDraft(const QString& channelId, const QString& text);
 
+    /// Joins a voice channel over REST. Signaling is forwarded to the gateway;
+    /// the media peer is wired in the C10 continuation.
+    void joinVoice(const QString& channelId, bool selfMute, bool selfDeaf);
+    void leaveVoice();
+    void sendVoiceSignal(const QJsonObject& data);
+
     void flushOutbox();
 
 signals:
@@ -82,6 +90,9 @@ signals:
                         const QVector<huginn::model::ChatMessage>& messages);
     void messageAppended(const huginn::model::ChatMessage& message);
     void draftLoaded(const QString& channelId, const QString& text);
+    void voiceJoined(const huginn::api::ApiVoiceSession& session);
+    void voiceLeft();
+    void voiceSignalReceived(const QJsonObject& data);
     void resyncRequired();
     void outboxSent(const QString& nonce);
     void errorOccurred(const QString& message);
@@ -109,6 +120,7 @@ private:
     QString nestUrl_;
     bool started_ = false;
     bool outboxBusy_ = false;
+    std::optional<api::ApiVoiceSession> voiceSession_;
 };
 
 } // namespace huginn::session

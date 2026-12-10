@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C09 complete; C10 not started
+Status: C01–C09 complete; C10 in progress
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -348,7 +348,7 @@ map.
 | C07 Local store and session controller | complete | `plans/07-store-session.md` |
 | C08 Channel tree and community state | complete | `plans/08-tree.md` |
 | C09 Chat view and composer | complete | `plans/09-chat.md` |
-| C10 Voice engine | not started | `plans/10-voice-engine.md` |
+| C10 Voice engine | in progress | `plans/10-voice-engine.md` |
 | C11 Voice user experience | not started | `plans/11-voice-ux.md` |
 | C12 Settings, notifications, bookmarks | not started | `plans/12-settings.md` |
 | C13 Performance, polish, packaging | not started | `plans/13-release.md` |
@@ -437,6 +437,8 @@ New ADRs live in `docs/adr/`:
 - C09 is complete: history fetch and cache hydration, the chat model and
   delegate, composer send/draft flow through the outbox, channel selection, and
   the session-thread move. ADR 0007 is accepted.
-- `make check` is green locally on macOS arm64 with 20 tests. Next: C10.
+- C10 is in progress: voice REST join/leave, `VOICE_SIGNAL` transport, and the
+  session voice state are done; the WebRTC media peer and audio controls remain.
+- `make check` is green locally on macOS arm64 with 20 tests.
 
 

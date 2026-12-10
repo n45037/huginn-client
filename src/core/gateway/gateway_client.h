@@ -56,12 +56,17 @@ public:
     void setAutoAck(bool enabled);
     void acknowledge(qint64 sequence);
 
+    /// Sends a VOICE_SIGNAL data object (`type`, `negotiation_id`, `sdp` or
+    /// `candidate`). The gateway client adds the opcode. Never logs the body.
+    void sendVoiceSignal(const QJsonObject& data);
+
 signals:
     void stateChanged(huginn::model::ConnectionState state);
     void reconnecting(int seconds);
     void ready(const QString& sessionId, const QString& userId, const QString& displayName,
                qint64 lastSequence, bool resumed);
     void dispatch(qint64 sequence, const QString& event, const QJsonObject& data);
+    void voiceSignalReceived(const QJsonObject& data);
     void resyncRequired();
     void authRejected(const QString& reason);
     void fatal(const QString& message);

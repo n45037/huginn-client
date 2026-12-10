@@ -221,7 +221,7 @@ null or WebRTC engine according to the build feature. C03 adds
 src/core/api/*                 HTTP, discovery, auth, flock, nest API, messages
 src/core/build_info.*          client, Qt, and protocol versions
 src/core/gateway/*             v1 handshake, heartbeat, dispatch, resume, backoff
-src/core/session/*             threaded cache-backed controller and outbox
+src/core/session/*             threaded cache-backed controller, outbox, voice state
 src/core/store/*               SQLite schema, migrations, cache queries
 src/model/community_state.h    UI-facing community snapshot
 src/model/channel_tree_model.* rooms → channels, unread, mention, kind
@@ -255,8 +255,9 @@ message timeline from `ChatModel`. The identity is local, the Connect dialog
 performs discovery and authentication asynchronously, the gateway keeps a live
 connection with resume and backoff, and the session controller runs on its own
 thread, persists messages before acknowledging them, and sends through the
-outbox. Voice session code is not present yet. `HUGINN_VOICE=ON` proves the
-media stack; C10 builds the session. The thread move follows ADR 0011.
+outbox. Voice join/leave and `VOICE_SIGNAL` transport are wired; the WebRTC media
+peer and audio controls remain in C10. `HUGINN_VOICE=ON` proves the media
+stack. The thread move follows ADR 0011.
 
 ## Cross-repo contracts
 

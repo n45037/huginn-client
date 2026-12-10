@@ -54,6 +54,7 @@ private slots:
     void persistsDispatchAndAcknowledges();
     void flushesTheOutbox();
     void runsOnItsOwnThread();
+    void joinsAndSignalsVoice();
 };
 
 void SessionTest::persistsDispatchAndAcknowledges() {
@@ -155,6 +156,75 @@ void SessionTest::runsOnItsOwnThread() {
                               Qt::BlockingQueuedConnection);
     thread.quit();
     QVERIFY(thread.wait(5000));
+}
+
+void SessionTest::joinsAndSignalsVoice() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    const QByteArray voiceSession = R"json({
+  "voice_session_id": "voice-session-0001",
+  "channel_id": "chn_a",
+  "user_id": "usr_a",
+  "self_mute": false,
+  "self_deaf": false,
+  "self_video": false,
+  "self_stream": false,
+  "server_mute": false,
+  "server_deaf": false,
+  "polite": true,
+  "ice_servers": [],
+  "media": {
+    "audio_codecs": ["opus"],
+    "video_codecs": [],
+    "opus": {"sample_rate_hz": 48000, "channels": 1, "frame_duration_ms": 20,
+             "max_bitrate_bps": 64000, "dtx": true, "fec": true},
+    "max_participants": 10
+  },
+  "participants": []
+})json";
+    http.routeJson("POST", "/api/v1/channels/chn_a/voice", voiceSession);
+    http.routeJson("DELETE", "/api/v1/channels/chn_a/voice", "{}");
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy joined(&session, &huginn::session::SessionController::voiceJoined);
+    QSignalSpy left(&session, &huginn::session::SessionController::voiceLeft);
+    QSignalSpy received(&session, &huginn::session::SessionController::voiceSignalReceived);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+
+    session.joinVoice(QStringLiteral("chn_a"), false, false);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+
+    QJsonObject incoming;
+    incoming[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0001");
+    incoming[QStringLiteral("type")] = QStringLiteral("offer");
+    incoming[QStringLiteral("negotiation_id")] = QStringLiteral("neg-0001");
+    incoming[QStringLiteral("sdp")] = QStringLiteral("v=0");
+    gateway.send(fakegateway::dispatchMessage(1, QStringLiteral("voice.state"), QJsonObject()));
+    QJsonObject envelope;
+    envelope[QStringLiteral("op")] = QStringLiteral("VOICE_SIGNAL");
+    envelope[QStringLiteral("d")] = incoming;
+    gateway.send(envelope);
+    QTRY_COMPARE_WITH_TIMEOUT(received.size(), 1, 5000);
+
+    QJsonObject outgoing;
+    outgoing[QStringLiteral("type")] = QStringLiteral("answer");
+    outgoing[QStringLiteral("negotiation_id")] = QStringLiteral("neg-0001");
+    outgoing[QStringLiteral("sdp")] = QStringLiteral("v=0");
+    session.sendVoiceSignal(outgoing);
+    QTRY_COMPARE_WITH_TIMEOUT(gateway.voiceSignals.size(), 1, 5000);
+    QCOMPARE(gateway.voiceSignals.at(0).value(QStringLiteral("voice_session_id")).toString(),
+             QStringLiteral("voice-session-0001"));
+
+    session.leaveVoice();
+    QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
+    session.stop();
 }
 
 QTEST_GUILESS_MAIN(SessionTest)

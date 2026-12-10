@@ -97,6 +97,8 @@ public:
                                                        QStringLiteral("resume-token-0123456789")))
                                 .toJson(QJsonDocument::Compact)));
                     }
+                } else if (op == QStringLiteral("VOICE_SIGNAL")) {
+                    voiceSignals.append(object.value(QStringLiteral("d")).toObject());
                 } else if (op == QStringLiteral("HEARTBEAT")) {
                     lastAck = object.value(QStringLiteral("d"))
                                   .toObject()
@@ -133,6 +135,7 @@ public:
     QWebSocketServer server_{QStringLiteral("test-gateway"), QWebSocketServer::NonSecureMode};
     QWebSocket* socket_ = nullptr;
     QList<QJsonObject> identifies;
+    QList<QJsonObject> voiceSignals;
     qint64 lastAck = -1;
     int connections = 0;
     bool autoReady_ = true;
@@ -175,6 +178,7 @@ private slots:
     void authFailureStopsReconnect();
     void resumeTokenIsSentAfterDrop();
     void unsupportedVersionIsFatal();
+    void voiceSignalsRoundTrip();
 };
 
 void GatewayTest::handshakeAndDispatch() {
@@ -257,6 +261,36 @@ void GatewayTest::unsupportedVersionIsFatal() {
     gateway.send(hello(QStringLiteral("2")));
     QTRY_COMPARE_WITH_TIMEOUT(fatal.size(), 1, 5000);
     QCOMPARE(client.state(), huginn::model::ConnectionState::Incompatible);
+}
+
+void GatewayTest::voiceSignalsRoundTrip() {
+    FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    huginn::gateway::GatewayClient client;
+    QSignalSpy voice(&client, &huginn::gateway::GatewayClient::voiceSignalReceived);
+    client.start(makeDiscovery(gateway.url()), makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 5000);
+
+    QJsonObject incoming;
+    incoming[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0001");
+    incoming[QStringLiteral("type")] = QStringLiteral("offer");
+    incoming[QStringLiteral("negotiation_id")] = QStringLiteral("negotiation-0001");
+    incoming[QStringLiteral("sdp")] = QStringLiteral("v=0");
+    QJsonObject envelope;
+    envelope[QStringLiteral("op")] = QStringLiteral("VOICE_SIGNAL");
+    envelope[QStringLiteral("d")] = incoming;
+    gateway.send(envelope);
+    QTRY_COMPARE_WITH_TIMEOUT(voice.size(), 1, 5000);
+
+    QJsonObject outgoing;
+    outgoing[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0001");
+    outgoing[QStringLiteral("type")] = QStringLiteral("answer");
+    outgoing[QStringLiteral("negotiation_id")] = QStringLiteral("negotiation-0001");
+    outgoing[QStringLiteral("sdp")] = QStringLiteral("v=0");
+    client.sendVoiceSignal(outgoing);
+    QTRY_COMPARE_WITH_TIMEOUT(gateway.voiceSignals.size(), 1, 5000);
+    QCOMPARE(gateway.voiceSignals.at(0).value(QStringLiteral("type")).toString(),
+             QStringLiteral("answer"));
 }
 
 QTEST_GUILESS_MAIN(GatewayTest)

@@ -36,6 +36,7 @@ class NestApiTest final : public QObject {
 private slots:
     void fetchesAndPagesTheCommunity();
     void fetchesMessages();
+    void joinsAndLeavesVoice();
     void reportsAnError();
 };
 
@@ -123,6 +124,51 @@ void NestApiTest::fetchesMessages() {
     QCOMPARE(messages.size(), 1);
     QCOMPARE(messages.at(0).authorName, QStringLiteral("Ada"));
     QCOMPARE(messages.at(0).content, QStringLiteral("Hello"));
+}
+
+void NestApiTest::joinsAndLeavesVoice() {
+    FakeHttpServer server;
+    QVERIFY(server.ready());
+    server.routeJson("POST", "/api/v1/channels/chn_a/voice",
+                     R"({"voice_session_id":"voice-session-0001","channel_id":"chn_a",)"
+                     R"("user_id":"usr_a","self_mute":false,"self_deaf":false,)"
+                     R"("self_video":false,"self_stream":false,"server_mute":false,)"
+                     R"("server_deaf":false,"polite":true,)"
+                     R"("ice_servers":[{"urls":["stun:stun.example.test:3478"]}],)"
+                     R"("media":{"audio_codecs":["opus"],"video_codecs":[],)"
+                     R"("opus":{"sample_rate_hz":48000,"channels":2,"frame_duration_ms":20,)"
+                     R"("max_bitrate_bps":64000,"dtx":true,"fec":true},"max_participants":10},)"
+                     R"("participants":[]})");
+    server.routeJson("DELETE", "/api/v1/channels/chn_a/voice", "{}");
+
+    huginn::api::HttpClient client;
+    huginn::api::NestApi api(client);
+    huginn::api::ApiVoiceSession session;
+    huginn::api::ApiError error;
+    bool joined = false;
+    api.joinVoice(QUrl(server.url().toString() + QStringLiteral("/api/v1")),
+                  QStringLiteral("access-token-0123456789"), QStringLiteral("chn_a"), true, false,
+                  [&](huginn::api::ApiVoiceSession value, huginn::api::ApiError failure) {
+                      session = std::move(value);
+                      error = failure;
+                      joined = true;
+                  });
+    QTRY_VERIFY_WITH_TIMEOUT(joined, 5000);
+    QVERIFY2(!error.isError(), qPrintable(error.message));
+    QCOMPARE(session.sessionId, QStringLiteral("voice-session-0001"));
+    QVERIFY(session.polite);
+    QCOMPARE(session.iceServers.size(), 1);
+    QCOMPARE(session.iceServers.at(0).urls.at(0), QStringLiteral("stun:stun.example.test:3478"));
+
+    bool left = false;
+    api.leaveVoice(QUrl(server.url().toString() + QStringLiteral("/api/v1")),
+                   QStringLiteral("access-token-0123456789"), QStringLiteral("chn_a"),
+                   [&](huginn::api::ApiError failure) {
+                       error = failure;
+                       left = true;
+                   });
+    QTRY_VERIFY_WITH_TIMEOUT(left, 5000);
+    QVERIFY2(!error.isError(), qPrintable(error.message));
 }
 
 void NestApiTest::reportsAnError() {

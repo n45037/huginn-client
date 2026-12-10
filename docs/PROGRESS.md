@@ -1,22 +1,21 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (C09 + disconnect action)
+Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — completed C09: message history, the chat model
-  and delegate, composer send/drafts through the outbox, channel selection, and
-  the session-thread move.
-- **Current chunk:** C09 — Chat view and composer. **Status: complete.**
-- **Next chunk:** C10 — Voice engine.
-- **Exact next task:** materialize `plans/10-voice-engine.md` from the chunk
-  index in `docs/PLAN.md`, then start C10 Task 1.
+- **Last session:** 2026-12-11 — C10 voice groundwork: voice join/leave REST,
+  `VOICE_SIGNAL` transport, session voice state, and the disconnect action.
+- **Current chunk:** C10 — Voice engine. **Status: in progress.**
+- **Exact next task:** C10 Task 2 — the WebRTC media peer (offer/answer, ICE,
+  polite rollback, Opus policy) in `plans/10-voice-engine.md`.
+- **Next chunk after C10:** C11 — Voice user experience.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (96 source files), layers, and clang-format pass.
   - `make test`: 20 of 20 Qt Test targets pass, including the chat model,
     tree model, nest API, store, session, gateway, discovery, auth, flock,
     identity, vault, onboarding, connect dialog, and widget tests.
-  - `make docs-check`: 32 Markdown files, 83 links, 21 guide sections, protocol
+  - `make docs-check`: 33 Markdown files, 83 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
@@ -151,6 +150,11 @@ Updated: 2026-12-11 by OpenCode (C09 + disconnect action)
   are enabled whenever a connection is active, stop the gateway/session, clear
   the community/timeline/composer, and return to the welcome page. The stored
   identity and token pair are kept so the next Connect verifies normally.
+- **Voice transport (C10 partial):** `NestApi::joinVoice`/`leaveVoice` parse the
+  session, polite flag, ICE servers, and media policy. The gateway forwards
+  `VOICE_SIGNAL` with the active session ID; incoming signals for another
+  session are ignored. Any non-online gateway state drops the local voice state
+  because sessions are never resumed.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -222,7 +226,9 @@ Updated: 2026-12-11 by OpenCode (C09 + disconnect action)
   beyond the latest page, or unread marker yet.
 - **No member/role UI.** The data is fetched and cached; the member list and
   role colors arrive with the chat/profile work.
-- **No voice session.** C10–C11.
+- **Voice media is not wired yet.** Join/leave and signaling transport work,
+  but no PeerConnection, audio track, Opus application, mute/deafen, or device
+  selection exists. That is C10 Task 2–4; C11 owns the voice UI.
 - **The session-thread lifecycle has no dedicated long-running test.** The app
   start/stop path and `test_session`'s thread case exercise it; C13 adds a
   stress/reconnect test.
@@ -498,13 +504,22 @@ ctest --test-dir build/voice --output-on-failure
 | C07 Local store and session controller | complete | C07 commit |
 | C08 Channel tree and community state | complete | C08 commit |
 | C09 Chat view and composer | complete | C09 commit |
-| C10 Voice engine | not started | — |
+| C10 Voice engine | in progress | — |
 | C11 Voice user experience | not started | — |
 | C12 Settings, notifications, bookmarks | not started | — |
 | C13 Performance, polish, packaging | not started | — |
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-11 — C10 voice groundwork
+- Added gateway `sendVoiceSignal`/`voiceSignalReceived` and tests.
+- Added `NestApi::joinVoice`/`leaveVoice`, `ApiVoiceSession`, and the session
+  controller voice state; signals are tagged/filtered by session ID and the
+  session is dropped on any non-online state.
+- Added the fake-gateway and fake-nest voice tests.
+- Created `plans/10-voice-engine.md`; the media peer, audio controls, and device
+  selection remain.
 
 ### 2026-12-10 — Disconnect action
 - Enabled Connection → Disconnect and added it to the toolbar whenever a nest
