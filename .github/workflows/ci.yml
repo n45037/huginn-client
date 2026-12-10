@@ -24,14 +24,20 @@ jobs:
             qt_host: mac
             qt_arch: clang_64
             qt_dir: macos
+            cc: clang
+            cxx: clang++
           - os: ubuntu-latest
             qt_host: linux
             qt_arch: linux_gcc_64
             qt_dir: gcc_64
+            cc: gcc
+            cxx: g++
           - os: windows-latest
             qt_host: windows
             qt_arch: win64_msvc2022_64
             qt_dir: msvc2022_64
+            cc: cl
+            cxx: cl
     env:
       QTDIR: ${{ github.workspace }}/.qt/6.12.1/${{ matrix.qt_dir }}
 
@@ -83,6 +89,10 @@ jobs:
         with:
           vcpkgGitCommitId: ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0
 
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Check headers and module boundaries
         run: |
           python scripts/check_headers.py
@@ -93,6 +103,8 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER="${{ matrix.cc }}" \
+            -DCMAKE_CXX_COMPILER="${{ matrix.cxx }}" \
             -DCMAKE_PREFIX_PATH="$QTDIR" \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DHUGINN_VOICE=OFF

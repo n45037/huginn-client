@@ -35,6 +35,7 @@ SKIP_DIRS = {
     "external",
     "node_modules",
     "spec",
+    "vcpkg",
     "vcpkg_installed",
     ".cache",
 }
