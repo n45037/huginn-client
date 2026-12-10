@@ -20,6 +20,7 @@
 #include "app/paths.h"
 #include "core/api/connect_service.h"
 #include "core/build_info.h"
+#include "core/gateway/gateway_client.h"
 #include "core/identity/identity_manager.h"
 #include "core/identity/secure_store.h"
 #include "core/voice/voice_engine.h"
@@ -168,6 +169,7 @@ int main(int argc, char* argv[]) {
 
     auto* connectService = new huginn::api::ConnectService(
         *identityManager->identity(), identityManager->secureStore(), config.flocks, &application);
+    auto* gateway = new huginn::gateway::GatewayClient(&application);
 
     const auto voice = huginn::voice::create_voice_engine();
     qInfo().noquote() << huginn::build_info::summary();
@@ -188,13 +190,52 @@ int main(int argc, char* argv[]) {
         huginn::ui::ConnectDialog dialog(*connectService, &window);
         dialog.exec();
     });
+    auto sessionNestName = QString();
+    auto sessionUserName = QString();
+    const auto applyState = [&window, &sessionNestName, &sessionUserName](
+                                huginn::model::ConnectionState state, int reconnectSeconds = 0,
+                                const QString& error = {}) {
+        huginn::model::ShellState shell;
+        shell.connection = state;
+        shell.nestName = sessionNestName;
+        shell.userName = sessionUserName;
+        shell.reconnectSeconds = reconnectSeconds;
+        shell.errorText = error;
+        window.setShellState(shell);
+    };
+
     QObject::connect(connectService, &huginn::model::ConnectionService::connected, &window,
-                     [&window](const huginn::model::ConnectResult& result) {
-                         huginn::model::ShellState state;
-                         state.connection = huginn::model::ConnectionState::Online;
-                         state.nestName = result.nestName;
-                         state.userName = result.displayName;
-                         window.setShellState(state);
+                     [&applyState, &sessionNestName,
+                      &sessionUserName](const huginn::model::ConnectResult& result) {
+                         sessionNestName = result.nestName;
+                         sessionUserName = result.displayName;
+                         applyState(huginn::model::ConnectionState::Online);
+                     });
+    QObject::connect(
+        connectService, &huginn::api::ConnectService::sessionEstablished, gateway,
+        [gateway](const huginn::api::NestDiscovery& discovery,
+                  const huginn::api::AuthTokens& tokens) { gateway->start(discovery, tokens); });
+    QObject::connect(gateway, &huginn::gateway::GatewayClient::ready, &window,
+                     [&applyState, &sessionUserName](const QString&, const QString&,
+                                                     const QString& displayName, qint64, bool) {
+                         sessionUserName = displayName;
+                         applyState(huginn::model::ConnectionState::Online);
+                     });
+    QObject::connect(gateway, &huginn::gateway::GatewayClient::stateChanged, &window,
+                     [&applyState](huginn::model::ConnectionState state) { applyState(state); });
+    QObject::connect(gateway, &huginn::gateway::GatewayClient::reconnecting, &window,
+                     [&applyState](int seconds) {
+                         applyState(
+                             huginn::model::ConnectionState::Reconnecting, seconds,
+                             QStringLiteral("Connection lost. Reconnecting in %1s…").arg(seconds));
+                     });
+    QObject::connect(gateway, &huginn::gateway::GatewayClient::authRejected, &window,
+                     [&applyState](const QString& reason) {
+                         applyState(huginn::model::ConnectionState::Offline, 0, reason);
+                     });
+    QObject::connect(gateway, &huginn::gateway::GatewayClient::fatal, &window,
+                     [&applyState](const QString& message) {
+                         applyState(huginn::model::ConnectionState::Offline, 0, message);
                      });
     window.show();
 

@@ -33,7 +33,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network Svg Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network Svg Test WebSockets)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(unofficial-sodium CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -90,6 +90,8 @@ set(HUGINN_CORE_SOURCES
     src/core/identity/identity.h
     src/core/identity/identity_manager.cpp
     src/core/identity/identity_manager.h
+    src/core/gateway/gateway_client.cpp
+    src/core/gateway/gateway_client.h
     src/core/identity/mnemonic.cpp
     src/core/identity/mnemonic.h
     src/core/identity/secure_store.cpp
@@ -109,7 +111,7 @@ add_library(huginn-core STATIC ${HUGINN_CORE_SOURCES})
 
 target_include_directories(huginn-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(huginn-core
-    PUBLIC Qt6::Core Qt6::Network unofficial-sodium::sodium
+    PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets unofficial-sodium::sodium
     PRIVATE huginn-warnings qt6keychain nlohmann_json::nlohmann_json
 )
 target_compile_definitions(huginn-core PUBLIC
@@ -195,6 +197,13 @@ if(HUGINN_BUILD_TESTS)
     target_include_directories(test_auth PRIVATE tests/integration)
     add_test(NAME test_auth COMMAND test_auth)
     set_tests_properties(test_auth PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_gateway tests/integration/test_gateway.cpp)
+    target_link_libraries(test_gateway PRIVATE huginn-core Qt6::Test Qt6::WebSockets huginn-warnings)
+    add_test(NAME test_gateway COMMAND test_gateway)
+    set_tests_properties(test_gateway PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 

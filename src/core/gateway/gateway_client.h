@@ -1,0 +1,103 @@
+// Huginn Client — the native, TeamSpeak-style desktop client for the Huginn network.
+// Copyright (C) 2026 Artemii Fedotov (n45037)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "core/api/auth.h"
+#include "core/api/discovery.h"
+#include "model/shell_state.h"
+
+#include <QJsonObject>
+#include <QObject>
+#include <QString>
+#include <QUrl>
+
+class QTimer;
+class QWebSocket;
+
+namespace huginn::gateway {
+
+/// The gateway v1 client: HELLO → IDENTIFY → READY, heartbeat acknowledgements,
+/// sequenced dispatch with a sequence gate, resume, and exponential backoff.
+///
+/// The client is thread-affine. C06 owns it on the thread that created it; C07
+/// moves it to the session thread with the rest of the core services.
+class GatewayClient final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit GatewayClient(QObject* parent = nullptr);
+    ~GatewayClient() override;
+
+    /// Starts the first connection. Reconnects are automatic until `stop`.
+    void start(const api::NestDiscovery& discovery, const api::AuthTokens& tokens);
+
+    /// Closes normally and stops reconnecting.
+    void stop();
+
+    [[nodiscard]] model::ConnectionState state() const;
+    [[nodiscard]] qint64 lastSequence() const;
+
+signals:
+    void stateChanged(huginn::model::ConnectionState state);
+    void reconnecting(int seconds);
+    void ready(const QString& sessionId, const QString& userId, const QString& displayName,
+               qint64 lastSequence, bool resumed);
+    void dispatch(qint64 sequence, const QString& event, const QJsonObject& data);
+    void resyncRequired();
+    void authRejected(const QString& reason);
+    void fatal(const QString& message);
+
+private:
+    void attemptConnect();
+    void scheduleReconnect(const QString& reason, int minimumDelayMs = 0);
+    void setState(model::ConnectionState state);
+    void handleMessage(const QString& payload);
+    void handleHello(const QJsonObject& data);
+    void handleReady(const QJsonObject& data);
+    void handleHeartbeat(const QJsonObject& data);
+    void handleDispatch(const QJsonObject& document);
+    void sendHeartbeatAck();
+    void failAndClose(int code, const QString& reason);
+
+    QWebSocket* socket_ = nullptr;
+    QTimer* helloTimeout_ = nullptr;
+    QTimer* readyTimeout_ = nullptr;
+    QTimer* ackTimer_ = nullptr;
+    QTimer* reconnectTimer_ = nullptr;
+
+    api::NestDiscovery discovery_;
+    api::AuthTokens tokens_;
+    QUrl gatewayUrl_;
+    QString resumeToken_;
+    QString sessionId_;
+    QString userId_;
+    QString displayName_;
+    qint64 lastSequence_ = 0;
+    qint64 expectedSequence_ = 1;
+    qint64 acknowledgedSequence_ = 0;
+    int heartbeatIntervalMs_ = 0;
+    int heartbeatTimeoutMs_ = 0;
+    qint64 maxPayloadBytes_ = 1024 * 1024;
+    int backoffMs_ = 1000;
+    bool started_ = false;
+    bool stopping_ = false;
+    bool ready_ = false;
+    bool ackScheduled_ = false;
+    model::ConnectionState state_ = model::ConnectionState::Disconnected;
+};
+
+} // namespace huginn::gateway

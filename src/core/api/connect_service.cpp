@@ -115,6 +115,7 @@ void ConnectService::connectToNest(const QString& address, const QString& userna
                                connected.userId = result.tokens->userId;
                                connected.displayName = result.tokens->displayName;
                                connected.address = discovery.origin.toString();
+                               emit sessionEstablished(discovery, *result.tokens);
                                emit model::ConnectionService::connected(connected);
                            });
     });

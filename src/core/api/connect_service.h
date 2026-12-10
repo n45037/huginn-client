@@ -51,6 +51,12 @@ public:
     /// over for the gateway.
     [[nodiscard]] std::optional<NestDiscovery> lastDiscovery() const;
 
+signals:
+    /// Emitted for the app after authentication. The Connect dialog only sees
+    /// `connected`; tokens never enter the model layer.
+    void sessionEstablished(const huginn::api::NestDiscovery& discovery,
+                            const huginn::api::AuthTokens& tokens);
+
 private:
     [[nodiscard]] static QString messageFor(const ApiError& error);
 
