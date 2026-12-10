@@ -157,8 +157,9 @@ with the same nonce. Reads and writes stay on the session thread.
 ## Voice
 
 `src/core/voice` owns the engine, the signaling bridge, and the lifecycle
-controller. The engine is selected by C02 and hidden behind one interface so
-the UI and the session code do not depend on the library.
+controller. C02 selected libwebrtc through the vcpkg port (ADR 0002) and hides
+it behind the `VoiceEngine` interface, so the UI and the session code never
+depend on the library. `HUGINN_VOICE=OFF` supplies the null engine instead.
 
 The controller calls the REST lifecycle, builds the peer from the session's ICE
 servers and media policy, maps local SDP and ICE to `VOICE_SIGNAL`, and maps

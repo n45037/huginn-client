@@ -256,6 +256,22 @@ jobs:
           end=$(date +%s)
           echo "build: $((end - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Warm configure and measure
+        shell: bash
+        run: |
+          rm -rf build-voice-warm
+          start=$(date +%s)
+          cmake -S . -B build-voice-warm -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER="${{ matrix.cc }}" \
+            -DCMAKE_CXX_COMPILER="${{ matrix.cxx }}" \
+            -DCMAKE_PREFIX_PATH="$QTDIR" \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DHUGINN_VOICE=ON
+          end=$(date +%s)
+          echo "warm configure and dependency install: $((end - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf build-voice-warm
+
       - name: Test
         shell: bash
         timeout-minutes: 5
