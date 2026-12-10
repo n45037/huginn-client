@@ -8,8 +8,8 @@ removes, or upgrades a component.
 
 ## Qt
 
-The Huginn Client uses Qt 6 under the **GNU Lesser General Public License,
-version 3 (LGPLv3)**.
+The Huginn Client uses Qt 6.12.1 under the **GNU Lesser General Public
+License, version 3 (LGPLv3)**.
 
 Qt is Copyright (C) The Qt Company Ltd. and other contributors.
 <https://www.qt.io/>
@@ -47,28 +47,31 @@ The following components are planned for the first release. Each entry records
 the license that applies; the build and release checks verify that the notice
 is present.
 
-| Component | License | Use |
-|---|---|---|
-| libsodium | ISC | Ed25519, BLAKE2b, and secure memory |
-| SQLite | Public domain | Local cache |
-| nlohmann/json | MIT | JSON parsing and generation |
-| toml++ | MIT | Configuration |
-| yaml-cpp | MIT | Fixture manifests in tests |
-| Lucide icons | ISC | Interface icons (SVG subset) |
-| qtkeychain | BSD-3-Clause | OS keychain integration |
-| libwebrtc | BSD-3-Clause | Voice media engine, selected by C02 |
-| libopus | BSD-3-Clause | Opus codec, through libwebrtc |
-| Abseil | Apache-2.0 | libwebrtc dependency |
-| libsrtp | BSD-3-Clause | libwebrtc dependency |
-| libvpx | BSD-3-Clause | libwebrtc dependency; video is out of scope for 0.1.0 |
+| Component | Version | License | Use |
+|---|---|---|---|
+| libsodium | 1.0.22 | ISC | Ed25519, BLAKE2b, and secure memory |
+| SQLite | 3.55.0 | Public domain | Local cache |
+| nlohmann/json | 3.12.0 | MIT | JSON parsing and generation |
+| toml++ | 3.5.1 | MIT | Configuration |
+| yaml-cpp | 0.9.0 | MIT | Fixture manifests in tests |
+| Lucide icons | vendored subset | ISC | Interface icons (SVG subset) |
+| qtkeychain | planned, pinned tag | BSD-3-Clause | OS keychain integration |
+| libwebrtc | planned, C02 | BSD-3-Clause | Voice media engine |
+| libopus | through libwebrtc | BSD-3-Clause | Opus codec |
+| Abseil | through libwebrtc | Apache-2.0 | libwebrtc dependency |
+| libsrtp | through libwebrtc | BSD-3-Clause | libwebrtc dependency |
+| libvpx | through libwebrtc | BSD-3-Clause | libwebrtc dependency; video is out of scope for 0.1.0 |
+
+The vcpkg baseline is `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0`; exact
+versions are locked by `vcpkg.json` and the baseline commit.
 
 Fallback voice stack, used only if C02 rejects libwebrtc:
 
-| Component | License | Use |
-|---|---|---|
-| libdatachannel | MPL-2.0 | Peer connection and media transport |
-| miniaudio | Unlicense or MIT-0 | Audio capture and playback |
-| webrtc-audio-processing | BSD-3-Clause | Echo cancellation, noise suppression, gain control |
+| Component | Version | License | Use |
+|---|---|---|---|
+| libdatachannel | planned, C02 fallback | MPL-2.0 | Peer connection and media transport |
+| miniaudio | planned | Unlicense or MIT-0 | Audio capture and playback |
+| webrtc-audio-processing | planned | BSD-3-Clause | Echo cancellation, noise suppression, gain control |
 
 ## Test-only tools
 

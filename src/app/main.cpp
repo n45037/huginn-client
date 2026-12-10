@@ -1,0 +1,116 @@
+// Huginn Client — the native, TeamSpeak-style desktop client for the Huginn network.
+// Copyright (C) 2026 Artemii Fedotov (n45037)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "app/config.h"
+#include "app/crash_handler.h"
+#include "app/logging.h"
+#include "app/paths.h"
+#include "core/build_info.h"
+#include "core/voice/voice_engine.h"
+#include "ui/main_window.h"
+
+#include <QApplication>
+#include <QMessageBox>
+#include <QStringList>
+#include <QtGlobal>
+
+#include <cstdio>
+
+namespace {
+
+void printVersion() {
+    const QByteArray qt = huginn::build_info::qtVersion().toUtf8();
+    const QByteArray spec = huginn::build_info::specVersion().toUtf8();
+    std::printf("huginn-client %s\nQt %s\nhuginn-protocol %s\n", HUGINN_CLIENT_VERSION,
+                qt.constData(), spec.constData());
+}
+
+void printHelp(const char* program) {
+    std::printf("Usage: %s [--version] [--help]\n"
+                "\n"
+                "Huginn Client %s, protocol %s.\n"
+                "\n"
+                "Options:\n"
+                "  --version   print the client, Qt, and protocol versions and exit\n"
+                "  --help      print this help and exit\n",
+                program, HUGINN_CLIENT_VERSION, HUGINN_SPEC_VERSION);
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    for (int index = 1; index < argc; ++index) {
+        const char* argument = argv[index];
+        if (argument == nullptr) {
+            continue;
+        }
+        const QString value = QString::fromLocal8Bit(argument);
+        if (value == QStringLiteral("--version")) {
+            printVersion();
+            return 0;
+        }
+        if (value == QStringLiteral("--help") || value == QStringLiteral("-h")) {
+            printHelp(argv[0] != nullptr ? argv[0] : "huginn-client");
+            return 0;
+        }
+        if (value.startsWith(QLatin1Char('-'))) {
+            std::fprintf(stderr, "huginn-client: unknown option '%s'\nUse --help.\n", argument);
+            return 2;
+        }
+    }
+
+    QApplication application(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("Huginn"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("huginn.dev"));
+    QCoreApplication::setApplicationName(QStringLiteral("HuginnClient"));
+    QCoreApplication::setApplicationVersion(huginn::build_info::clientVersion());
+    QApplication::setApplicationDisplayName(QStringLiteral("Huginn Client"));
+
+    QString warning;
+    const huginn::Config config = huginn::Config::load(&warning);
+    if (!warning.isEmpty()) {
+        const QByteArray text = warning.toUtf8();
+        std::fprintf(stderr, "huginn-client: %s\n", text.constData());
+    }
+
+    QString error;
+    if (!huginn::paths::ensureDataDir(config.dataDir, &error)) {
+        QMessageBox::critical(nullptr, QObject::tr("Huginn Client"), error);
+        return 1;
+    }
+
+    huginn::logging::initialize(config.logFilter);
+    if (!huginn::crash_handler::install(config.dataDir)) {
+        qWarning("crash handler could not open the crash log");
+    }
+
+    const auto voice = huginn::voice::create_voice_engine();
+    qInfo().noquote() << huginn::build_info::summary();
+    qInfo().noquote() << "voice backend:" << voice->backendName()
+                      << "available:" << voice->available();
+
+    const QString aboutText =
+        QStringLiteral("Huginn Client %1\nQt %2\nhuginn-protocol %3\n\nAGPL-3.0-or-later")
+            .arg(huginn::build_info::clientVersion(), huginn::build_info::qtVersion(),
+                 huginn::build_info::specVersion());
+
+    MainWindow window(aboutText);
+    window.show();
+
+    const int result = application.exec();
+    huginn::logging::shutdown();
+    return result;
+}

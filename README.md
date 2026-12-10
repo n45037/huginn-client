@@ -10,13 +10,16 @@ implements that contract; it does not define it.
 
 ## Status
 
-Session 1 bootstrap is complete against protocol `1.0.0-rc.2`. The repository
-contains the governing documents, the adopted `CLIENT_GUIDE.md`, the vendored
-spec snapshot, and the C01 chunk plan. No application code exists yet.
+C01 Foundation is complete against protocol `1.0.0-rc.2`. The repository builds
+a C++20/Qt 6.12 application with the placeholder window, `--version`/`--help`,
+TOML configuration with environment overrides, stderr logging with secret
+redaction, a crash log, the null voice-engine boundary, four Qt Test targets,
+and CI on macOS, Linux, and Windows. ADR 0001 and ADR 0003 record the toolkit
+and build decisions.
 
-C01 creates the CMake project, the first window, the Make targets, and CI on
-macOS, Linux, and Windows. See [`docs/PLAN.md`](docs/PLAN.md) for the chunk
-index and [`docs/PROGRESS.md`](docs/PROGRESS.md) for the exact next task.
+C02 proves the WebRTC voice stack. The protocol, network, store, identity, chat,
+and real voice code follow in C04–C11. See [`docs/PLAN.md`](docs/PLAN.md) for the
+chunk index and [`docs/PROGRESS.md`](docs/PROGRESS.md) for the exact next task.
 
 The retired Rust/GPUI client is archived at
 [`huginn-client-gpui`](https://github.com/n45037/huginn-client-gpui). Nothing in
@@ -42,10 +45,13 @@ once, camera video, screen sharing, direct messages, mobile, and web.
 - Qt 6.12 (Widgets, Network, Svg, Test) installed with aqtinstall or a system
   package.
 - vcpkg for libsodium, sqlite3, nlohmann-json, tomlplusplus, and yaml-cpp.
-- A voice build also needs the vcpkg `webrtc` port and its toolchain.
+- On macOS and Linux, `autoconf`, `automake`, and `libtool` for the libsodium
+  port.
+- A voice build also needs the vcpkg `webrtc` port and its toolchain (C02).
 
-C01 adds `scripts/bootstrap.sh` to install Qt and vcpkg into known locations.
-Until then, these are targets, not guarantees.
+Run `./scripts/bootstrap.sh` once to install Qt and vcpkg into known locations
+(`~/.huginn/qt` and `external/vcpkg`). The Makefile and presets assume that
+layout; set `QTDIR` and `VCPKG_ROOT` to override it.
 
 ## Commands
 
@@ -82,10 +88,10 @@ Release builds are unsigned and updates are manual. Verify the published
 
 The client reads `config.toml` from the platform configuration directory
 resolved by `QStandardPaths`. Every key has a default, so the file is optional.
-Preferences saved from the Settings pane are stored in the local SQLite cache
-and override the config and environment defaults on the next start.
+Preferences saved from the Settings pane will be stored in the local SQLite
+cache in a later chunk and will override the config and environment defaults.
 
-Planned keys:
+Implemented keys:
 
 ```toml
 [logging]
@@ -94,13 +100,8 @@ filter = "info"
 [ui]
 theme = "dark"          # or "light"
 
-[voice]
-input_device = ""       # empty uses the system default
-output_device = ""
-transmission = "voice_activity" # or "continuous", "push_to_talk"
-push_to_talk_key = ""
-self_mute = false
-self_deaf = false
+[security]
+key_store = "keychain"  # or "file"
 
 [discovery]
 flocks = []
@@ -108,6 +109,9 @@ flocks = []
 [notifications]
 desktop = true
 ```
+
+Voice device, transmission, and push-to-talk keys arrive with C11; unknown
+sections are ignored until then.
 
 Environment overrides:
 
@@ -135,7 +139,8 @@ docs/         PLAN, PROGRESS, architecture, security, performance, UI, ADRs
 plans/        one chunk per session
 ```
 
-C01 creates the `src/`, `tests/`, `assets/`, and `scripts/` trees. See
+The `src/`, `tests/`, `scripts/`, and `.github/` trees exist at C01. `assets/`
+arrives with the theme and icons in C03. See
 [`docs/architecture.md`](docs/architecture.md) for the module boundaries.
 
 ## Documentation

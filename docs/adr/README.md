@@ -9,9 +9,9 @@ history and are not copied; they are reachable in the archived
 
 | ADR | Title | Written in | Status |
 |---|---|---|---|
-| 0001 | Qt 6 Widgets as the UI toolkit, with LGPL compliance | C01 | not started |
+| [0001](0001-qt-widgets.md) | Qt 6 Widgets as the UI toolkit, with LGPL compliance | C01 | accepted |
 | 0002 | Voice media stack (libwebrtc or libdatachannel) | C02 | not started |
-| 0003 | CMake, vcpkg manifest, and pinned Qt | C01 | not started |
+| [0003](0003-build-toolchain.md) | CMake, vcpkg manifest, and pinned Qt | C01 | accepted |
 | 0004 | Threads and the session controller | C06 | not started |
 | 0005 | Cache schema and outbox | C07 | not started |
 | 0006 | Keychain with an encrypted-file fallback | C04 | not started |

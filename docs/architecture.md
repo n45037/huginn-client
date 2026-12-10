@@ -1,7 +1,9 @@
 # Architecture
 
-Status: bootstrap. The boundaries and runtime rules below are the plan for
-C01–C14. No application code exists yet.
+Status: C01 Foundation complete. The build, the application skeleton,
+configuration, logging, crash handling, the null voice boundary, and the test
+and CI harness exist. Protocol, network, store, and voice code arrive in later
+chunks.
 
 ## Goals
 
@@ -12,6 +14,25 @@ C01–C14. No application code exists yet.
 - Graceful compatibility with older nests.
 - A strict boundary between protocol code and the Qt Widgets interface.
 - A light footprint and predictable performance on Windows, macOS, and Linux.
+
+## Build and dependency pins
+
+- CMake 3.25+ with Ninja. Configure through `CMakePresets.json` or the Makefile.
+- C++20, warnings as errors on every target.
+- Qt 6.12.1 from aqtinstall, exported as `QTDIR`. Only Core, Gui, Widgets,
+  Network, Svg, Test, and DBus (Linux) are used. No QML or Qt Quick.
+- vcpkg manifest mode at baseline
+  `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0`. Base dependencies: libsodium
+  1.0.22, SQLite 3.55.0, nlohmann/json 3.12.0, toml++ 3.5.1, yaml-cpp 0.9.0.
+- The `voice` feature declares libwebrtc but CMake rejects it until C02. This
+  prevents a build that silently ships a null engine.
+- `HUGINN_CLIENT_VERSION` and `HUGINN_SPEC_VERSION` are compile definitions.
+  The spec version is read from `SPEC_VERSION` and validated at configure time.
+- Tests are CTest targets using Qt Test and run with
+  `QT_QPA_PLATFORM=offscreen`.
+
+See [ADR 0001](adr/0001-qt-widgets.md) and
+[ADR 0003](adr/0003-build-toolchain.md).
 
 ## Modules
 
@@ -178,6 +199,29 @@ where the compact chat line style or the two-line tree row requires it.
   `QWebSocketServer`.
 - Widget tests: `QT_QPA_PLATFORM=offscreen` with screenshot baselines.
 - Live tests: a disposable nest and flock from the sibling checkouts.
+
+C01 creates the harness and four unit targets: `test_build_info`,
+`test_config`, `test_logging`, and `test_crash_report`. Later chunks add
+targets to the same CTest run.
+
+## Implemented at C01
+
+```text
+src/core/build_info.*          client, Qt, and protocol versions
+src/core/voice/*               VoiceEngine boundary and null implementation
+src/app/config.*               TOML + HUGINN_* overrides with validation
+src/app/logging.*              stderr handler and secret redaction
+src/app/crash_handler.*        crash log with version, time, and signal
+src/app/paths.*                platform config and data paths, 0700 data dir
+src/app/main.cpp               argument handling, startup, wiring
+src/ui/main_window.*           placeholder window and About box
+tests/unit/*                   four Qt Test targets
+scripts/*                      bootstrap, spec sync, docs/header/layer checks
+.github/workflows/ci.yml       three-platform check, docs, and contract jobs
+```
+
+The network, protocol, store, session, identity, and real voice code are not
+present yet.
 
 ## Cross-repo contracts
 

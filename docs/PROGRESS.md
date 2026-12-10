@@ -1,131 +1,172 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-10 by OpenCode (Session 1 bootstrap)
+Updated: 2026-12-10 by OpenCode (C01 Foundation)
 
 ## Hand-off
 
-- **Last session:** 2026-12-10 — Session 1 bootstrap. Renamed and archived the
-  retired GPUI client, created this C++/Qt repository, adopted
-  `CLIENT_GUIDE.md`, and vendored the pinned protocol snapshot.
-- **Current chunk:** none started. Session 1 is complete.
-- **Next chunk:** C01 — Foundation (`plans/01-foundation.md`).
-- **Exact next task:** C01 Task 1 — CMake project and app window.
-- **Build/test:** no code exists. `make check`, CI, and screenshot baselines
-  arrive in C01 and C03.
-- **Git:** `main` has the bootstrap commit. `origin` is
-  `git@github.com:n45037/huginn-client.git`.
-- **Archived client:** the retired Rust/GPUI repository is
-  `n45037/huginn-client-gpui` (archived, read-only) and the local folder is
-  `../client-gpui`. Do not open chunk sessions there.
+- **Last session:** 2026-12-10 — completed C01 Foundation: CMake/Qt project,
+  application skeleton, config, logging, crash handling, null voice boundary,
+  tests, CI, scripts, and ADRs.
+- **Current chunk:** C01 — Foundation. **Status: complete.**
+- **Next chunk:** C02 — Voice stack spike.
+- **Exact next task:** materialize `plans/02-voice-spike.md` from the chunk
+  index in `docs/PLAN.md`, then C02 Task 1 — build the vcpkg `webrtc` port and
+  record cold and warm build times on the three platforms.
+- **Build/test:** `make check` is green locally on macOS arm64:
+  - `make lint`: headers, layers, and clang-format pass.
+  - `make test`: 4 of 4 Qt Test targets pass.
+  - `make docs-check`: 15 Markdown files, 64 links, 21 guide sections, protocol
+    `1.0.0-rc.2` pinned.
+  - Contract check against the pinned protocol snapshot passes: `1.0.0-rc.2`,
+    99 golden, 94 invalid, 93 schemas covered.
+  - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
+    protocol 1.0.0-rc.2.
+  - Offscreen GUI smoke stayed alive for three seconds and created `crash.log`
+    with mode 0600 and a 0700 data directory.
+- **CI:** `.github/workflows/ci.yml` has the three-platform `check` job, the
+  `docs` job, and the pinned `contract` job. It has not been observed on the
+  hosted runners yet. The first push is the verification.
+- **Git:** C01 is committed and pushed. The repository is public at
+  `n45037/huginn-client`.
 
 ### What works
 
-- The repository documents exist and agree with the approved blueprint:
-  `AGENTS.md`, `docs/PLAN.md`, `docs/architecture.md`, `docs/security.md`,
-  `docs/performance.md`, `docs/ui-design.md`, `docs/release.md`, the ADR
-  index, `README.md`, `CHANGELOG.md`, `SECURITY.md`, and
-  `THIRD_PARTY_NOTICES.md`.
-- `plans/01-foundation.md` is materialized.
-- `CLIENT_GUIDE.md` is adopted from the retired client with an adoption notice.
-  The protocol requirements are unchanged and valid for any client.
-- `spec/` is the complete `1.0.0-rc.2` snapshot. `SPEC_VERSION` and
-  `SPEC_SOURCE` match it. Manifest SHA-256:
-  `f58f136f7768613de5a270ee012cf51714d40c39804e05d4781bc9271a571f20`.
-- The root workspace `AGENTS.md` lists this repository and the archived one.
+- **Build:** CMake 3.25 project with Qt 6.12.1 and vcpkg manifest mode,
+  C++20, warnings as errors, and `CMakePresets.json` for dev/test/release.
+  `make dev`, `build`, `test`, `lint`, `check`, `docs-check`, `headers-check`,
+  `sync-spec`, and `spec-check` work.
+- **Toolchain:** `scripts/bootstrap.sh` installs Qt 6.12.1 with aqtinstall and
+  vcpkg at the pinned baseline. `scripts/sync-spec.sh` re-vendors the protocol
+  snapshot and records its version and manifest hash.
+- **Application skeleton:** `QApplication` startup, `--version` and `--help`
+  before GUI startup, unknown-option rejection, a 1024x700 placeholder window
+  with a File/Quit and Help/About menu, an About box with all three versions,
+  and a "Not connected" status bar.
+- **Configuration:** `config.toml` with `[logging]`, `[ui]`, `[security]`,
+  `[discovery]`, and `[notifications]`, plus `HUGINN_CONFIG`,
+  `HUGINN_DATA_DIR`, `HUGINN_LOG_FILTER`, `HUGINN_THEME`, `HUGINN_KEY_STORE`,
+  and `HUGINN_FLOCKS` overrides. Invalid values fall back safely with a warning;
+  flock URLs are validated (HTTPS, or HTTP on loopback only, no userinfo,
+  query, fragment, or path).
+- **Logging:** stderr handler with debug/info/warning/critical filtering and
+  redaction of bearer tokens, token fields, challenges, signatures, passwords,
+  and token query parameters.
+- **Crash log:** `crash.log` in the data directory records the time, client
+  version, and signal; it does not dump the environment or configuration.
+  Installed for SIGSEGV, SIGABRT, SIGBUS, SIGFPE, and SIGILL on POSIX, and for
+  the Windows unhandled-exception filter.
+- **Paths:** platform config and data locations with `HUGINN_*` overrides; the
+  data directory is created owner-only on Unix.
+- **Voice boundary:** `VoiceEngine` interface and a null engine that reports
+  itself unavailable. CMake rejects `HUGINN_VOICE=ON` until C02.
+- **Checks:** `scripts/check_headers.py`, `check_layers.py`, and
+  `check_docs.py`, with the module boundary enforced and 26 source files
+  carrying the AGPL header.
+- **Tests:** build info, config/defaults/TOML/overrides/validation, log
+  redaction, and crash report formatting.
+- **Documents:** ADR 0001 (Qt 6 Widgets and LGPL) and ADR 0003 (CMake, vcpkg,
+  pinned Qt) accepted. PLAN, architecture, README, CHANGELOG, notices, and
+  this hand-off updated.
 
 ### What is stubbed or broken
 
-- No application code, CMake project, CI, Makefile, or scripts exist yet. C01
-  creates them.
-- `docs/release.md` is a stub; C13 completes it and adds packaging and the
-  release workflow.
-- The `CLIENT_GUIDE.md` reference-implementation paragraphs and section 19
-  implementation map still describe the retired GPUI client. C14 rewrites
-  them. The adoption notice says so.
-- `docs/adr/README.md` lists ADR 0001–0009 as not started. Each chunk writes
-  its own.
-- `make sync-spec` and `make docs-check` do not exist until C01. Re-vendor the
-  snapshot manually until then, or copy the same commands from the archived
-  repository.
+- **Voice is null.** C02 selects and proves libwebrtc before C10 wires it.
+  `make voice-check` fails by design with "added in C02".
+- **No protocol, network, store, identity, or session code.** C04–C09.
+- **No widget tests or screenshot baselines.** C03.
+- **No live suite.** `make live-test` fails by design until C05.
+- **No performance baseline.** `make perf` fails by design until C03.
+- **No packaging.** `make package` fails by design until C13.
+- **Config is read-only.** Saved settings and drafts arrive with the store.
+- **CI is configured but not observed.** The first hosted run may reveal Qt
+  runtime or vcpkg cache issues. Record the result in the next hand-off.
+- **Company name and domain:** `Huginn` / `huginn.dev` are placeholders in
+  `main.cpp` and `paths`. Confirm before release so data paths do not move.
+- **Qt module set:** Qt 6.12.1 base includes Qt Svg and a large QML tree that
+  is not linked. Packaging must copy only the used shared libraries.
 
 ### Traps and environment quirks
 
-- **The new client name is `huginn-client`.** The old repository is
-  `huginn-client-gpui` and is archived. A GitHub redirect exists, but use the
-  new URL in documentation.
-- **`spec/` is a vendored snapshot.** Never hand-edit it. C01 adds
-  `make sync-spec`.
-- **Qt 6.12 is not installed on this machine yet.** C01 Task 2 installs it
-  with aqtinstall into `~/.huginn/qt`. Do not assume a system Qt.
-- **The vcpkg `webrtc` port is new (May 2026).** C02 proves it before anything
-  depends on it. The fallback is libdatachannel.
-- **Qt licensing.** Use only LGPL modules. GPL-only modules such as Qt Charts,
-  Qt Graphs, Qt gRPC, Qt HTTP Server, and Qt Quick 3D are forbidden.
-- **No QML and no `.ui` files.** Layouts are written in C++.
-- **No blocking work on the GUI thread.** The session thread owns network,
-  database, and gateway work.
-- **Message text is escaped plain text.** Never load user content as HTML.
-- **Screenshot baselines are per platform.** C03 creates them.
-- **Live tests are mandatory before a feature chunk is done.** The retired
-  client shipped untested features; do not repeat that.
-
-Traps carried over from the retired client (fixed by design here):
-
-- Features were never tested against a running nest. Every chunk now ends with
-  a live smoke test.
-- Widget primitives were hand-built on an immature toolkit and looked and
-  behaved poorly. This client uses stock Qt widgets.
-- Windows and Linux were never verified. CI is green on all three platforms
-  from C01.
-- Chat requests did not refresh an expired access token. The HTTP client
-  refreshes once and retries once from the start.
-- Voice had no echo cancellation. C02 decides the stack with that as an exit
-  criterion.
-- A send crash came from changing a widget from inside its own callback. Model
-  changes from view callbacks are queued.
-- The interface did not estimate permissions, so controls failed only after the
-  request. The client hides or disables an action when it can determine the
-  permission and otherwise relies on the nest's `403` or `404`.
+- **Qt is not a system package.** `QTDIR` must point at
+  `~/.huginn/qt/6.12.1/macos` (or `gcc_64` on Linux, `msvc2022_64` on Windows).
+  The Makefile and presets default to the `~/.huginn/qt` layout.
+- **vcpkg lives in `external/vcpkg`.** It is gitignored. CMake triggers
+  `vcpkg install` at configure time; the first configure is slow.
+- **libsodium needs autoconf, automake, and libtool on macOS/Linux.** Install
+  them before the first configure or the port fails.
+- **vcpkg baseline is pinned** to
+  `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0` in `vcpkg.json` and CI. Changing it
+  is a reviewed change; update the pins in PLAN, architecture, and notices.
+- **Qt uses the `signals` macro.** Never name a variable or parameter
+  `signals` in a Qt translation unit.
+- **C++ raw strings:** a pattern containing `)"` terminates `R"(...)"; use a
+  custom delimiter such as `R"re(...)re"` (fixed in `logging.cpp`).
+- **clang-format is a Homebrew LLVM tool on macOS,** not part of Xcode.
+  `make lint` skips the check when it is missing; CI installs it with the
+  runner image.
+- **Offscreen Qt logs a font-family warning** on macOS
+  (`Sans Serif` alias). It is cosmetic; C03 sets the real font stack.
+- **Do not build Qt through vcpkg.** The `qtkeychain` port uses Qt 5; build
+  qtkeychain from source against Qt 6 in C04.
+- **`HUGINN_VOICE=ON` is rejected by CMake.** Do not remove the guard without
+  C02's ADR and a working engine.
+- **`spec/` is a vendored snapshot.** Never hand-edit it. `make sync-spec`
+  expects a built snapshot from `huginn-protocol`.
+- **The CI contract job is pinned to `spec-v1.0.0-rc.2`.** Update the ref with
+  the snapshot in one change.
+- **The old client is archived.** Do not open sessions in `../client-gpui`.
 
 ### Commands
 
 ```bash
-make dev          # build and run
-make build        # cmake --build
-make test         # ctest
-make ui-test      # offscreen widget and screenshot tests
-make lint         # clang-format check and clang-tidy
-make check        # lint + test + build; VOICE=0 skips voice
-make voice-check  # build and tests with the voice feature
-make live-test    # disposable nest and flock, then the live suite
-make perf         # measure against the budget
-make docs-check   # links, anchors, guide sections, spec version
+./scripts/bootstrap.sh          # one-time Qt + vcpkg setup
+make dev                        # build and run
+make build
+make test
+make lint
+make check
+make docs-check
 make headers-check
-make package      # local release archive
-make sync-spec    # re-vendor the pinned protocol snapshot
-make spec-check   # verify the vendored snapshot
+make spec-check
+make sync-spec
+make voice-check                # fails until C02, by design
+make perf                       # fails until C03, by design
+make live-test                  # fails until C05, by design
+make package                    # fails until C13, by design
 ```
 
-Until C01 creates them, treat the list as targets, not guarantees.
+Direct:
+
+```bash
+export QTDIR="$HOME/.huginn/qt/6.12.1/macos"
+export VCPKG_ROOT="$PWD/external/vcpkg"
+cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_PREFIX_PATH="$QTDIR" \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build/dev
+ctest --test-dir build/dev --output-on-failure
+./build/dev/huginn-client --version
+```
 
 ### Open questions and gaps
 
-- C01 must confirm that aqtinstall works on the three CI systems with the
-  installed compilers.
-- C01 must confirm that qtkeychain builds against Qt 6 from a pinned tag. The
-  vcpkg port depends on Qt 5, so it is not used.
-- C02 must confirm the vcpkg `webrtc` port's build time, artifacts, and desktop
-  audio device modules.
-- C02 must confirm whether libwebrtc allows a volume change on a remote audio
-  track. If not, per-user volume is applied in a custom audio sink.
-- C03 must confirm that the item views keep the scrolling budget with rich text
-  rows.
-- Cross-repo follow-up: `protocol/docs/media.md` §6.1 names webrtc-rs 0.21 for
-  the release-candidate media validation. Generalize it to "the reference
-  client's WebRTC stack" after C02. This changes a released snapshot and needs
-  a new candidate tag.
-- Cross-repo follow-up: `protocol`, `nest`, and `flock` describe the client as
-  the Rust/GPUI application in a few places. Update the wording when convenient.
+- C02 must confirm the vcpkg `webrtc` port on all three platforms: export set,
+  desktop audio device module, echo and noise processing, build time, and
+  archive size. If it fails, fall back to libdatachannel and re-plan C10/C11.
+- CI needs its first observed run. Watch the Qt install step, the vcpkg cache,
+  the Linux runtime libraries, and the Windows Ninja setup.
+- Confirm the organization name and domain (`Huginn` / `huginn.dev`) so
+  `QStandardPaths` locations are stable before the first release.
+- Choose whether the first release signs builds; the current plan is unsigned
+  with manual updates (ADR 0008, C13).
+- Decide whether to ship a system-wide push-to-talk hotkey. The first release
+  uses an in-application shortcut only.
+- Cross-repo follow-up: `protocol/docs/media.md` section 6.1 names webrtc-rs
+  0.21 for the release-candidate media validation. Generalize it to "the
+  reference client's WebRTC stack" after C02; this changes a released snapshot
+  and needs a new candidate tag.
+- Cross-repo follow-up: `protocol`, `nest`, and `flock` still describe the
+  client as the Rust/GPUI application in a few places.
 - `protocol`, `nest`, and `flock` have local commits not pushed to GitHub
   (three, three, and two on 2026-12-10). Unrelated to this repository.
 
@@ -133,22 +174,26 @@ Until C01 creates them, treat the list as targets, not guarantees.
 
 | Item | State |
 |---|---|
-| Git repository | `main`, Session 1 bootstrap commit, origin on GitHub |
+| Git repository | `main`, C01 commit, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
-| Application code | none |
-| Build system | planned in C01 |
-| CI | planned in C01 |
-| Client guide | adopted; reference sections pending C14 |
-| Archived client | `huginn-client-gpui`, archived, local `../client-gpui` |
-| Current chunk | none |
-| Next | C01 Task 1 |
+| Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
+| Application | window, `--version`, `--help`, About, status bar |
+| Config | TOML + environment overrides, validation |
+| Logging | stderr with redaction |
+| Crash log | version, time, signal; 0600 in a 0700 data directory |
+| Voice | interface + null engine; real stack in C02 |
+| Tests | 4 unit targets, CTest, offscreen |
+| CI | three-platform check, docs, contract; not yet observed |
+| Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0003 |
+| Current chunk | C01 complete |
+| Next | C02 |
 
 ## Chunk status
 
 | Chunk | Status | Commit |
 |---|---|---|
-| Session 1 bootstrap | complete | bootstrap commit |
-| C01 Foundation | not started | — |
+| Session 1 bootstrap | complete | `68caece` |
+| C01 Foundation | complete | C01 commit |
 | C02 Voice stack spike | not started | — |
 | C03 Design system and static shell | not started | — |
 | C04 Identity and onboarding | not started | — |
@@ -164,6 +209,28 @@ Until C01 creates them, treat the list as targets, not guarantees.
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-10 — C01 Foundation
+- Added the CMake 3.25 project, `CMakePresets.json`, vcpkg manifest at baseline
+  `ba0a3af`, and a warning-as-error C++20 build.
+- Added the application skeleton: argument handling, `QApplication` startup,
+  placeholder main window, About box, and status bar.
+- Added config with TOML and `HUGINN_*` overrides, validation, and fallbacks.
+- Added stderr logging with token, challenge, signature, and password
+  redaction.
+- Added the crash log, platform paths, and owner-only data directory.
+- Added the `VoiceEngine` interface and null engine; CMake rejects the voice
+  feature until C02.
+- Added four Qt Test targets, CTest integration, and offscreen execution.
+- Added `scripts/bootstrap.sh`, `sync-spec.sh`, `check_headers.py`,
+  `check_layers.py`, and `check_docs.py`, plus the Makefile targets.
+- Added CI: three-platform `check`, `docs`, and pinned `contract` jobs.
+- Wrote ADR 0001 and ADR 0003; updated PLAN, architecture, README, CHANGELOG,
+  THIRD_PARTY_NOTICES, and this hand-off.
+- Verified `make check`, `make docs-check`, `make headers-check`, the contract
+  check, `--version`, `--help`, and a three-second offscreen GUI smoke.
+- Installed Qt 6.12.1 with aqtinstall and vcpkg dependencies locally; needed
+  Homebrew autoconf, automake, and libtool for libsodium.
 
 ### 2026-12-10 — Session 1 bootstrap
 - Moved `client/` to `client-gpui/`, renamed the GitHub repository to

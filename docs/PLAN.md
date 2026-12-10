@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: Session 1 bootstrap complete; C01 not started
+Status: C01 Foundation complete; C02 not started
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -64,6 +64,18 @@ Qt Quick 3D are forbidden.
 
 Every dependency version is recorded in `vcpkg.json` and the vcpkg baseline
 commit. Qt is installed with aqtinstall, not built through vcpkg.
+
+Pinned at C01:
+
+| Component | Version | Source |
+|---|---|---|
+| Qt | 6.12.1 | aqtinstall |
+| vcpkg | baseline `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0` | git |
+| libsodium | 1.0.22#1 | vcpkg `arm64-osx` |
+| SQLite | 3.55.0 | vcpkg |
+| nlohmann/json | 3.12.0#2 | vcpkg |
+| toml++ | 3.5.1 | vcpkg |
+| yaml-cpp | 0.9.0#1 | vcpkg |
 
 ## 4. Architecture
 
@@ -284,8 +296,10 @@ Details are in [`performance.md`](performance.md).
 - A sanitizer CI job.
 - Security tests for redaction, URL policy, and HTML safety.
 
-Details are in `docs/PLAN.md` section 8 of the bootstrap blueprint and are
-summarized in [`architecture.md`](architecture.md).
+C01 provides the test harness and four unit targets: build information, config
+loading, log redaction, and crash report formatting. `docs/architecture.md`
+records the module boundaries that the loopback, widget, live, and security
+tests will use.
 
 ## 13. Third-party client guide
 
@@ -314,7 +328,7 @@ map.
 
 | Chunk | Status | File |
 |---|---|---|
-| C01 Foundation | not started | `plans/01-foundation.md` |
+| C01 Foundation | complete | `plans/01-foundation.md` |
 | C02 Voice stack spike | not started | `plans/02-voice-spike.md` |
 | C03 Design system and static shell | not started | `plans/03-shell.md` |
 | C04 Identity and onboarding | not started | `plans/04-identity.md` |
@@ -366,9 +380,9 @@ Rules:
 
 New ADRs live in `docs/adr/`:
 
-- 0001 — Qt 6 Widgets as the UI toolkit, with LGPL compliance (C01).
+- 0001 — Qt 6 Widgets as the UI toolkit, with LGPL compliance (accepted, C01).
 - 0002 — Voice media stack (C02).
-- 0003 — CMake, vcpkg manifest, and pinned Qt (C01).
+- 0003 — CMake, vcpkg manifest, and pinned Qt (accepted, C01).
 - 0004 — Threads and the session controller (C06).
 - 0005 — Cache schema and outbox (C07).
 - 0006 — Keychain with an encrypted-file fallback (C04).
@@ -381,7 +395,12 @@ New ADRs live in `docs/adr/`:
 - Session 1 is complete: the retired GPUI client was renamed and archived as
   `huginn-client-gpui`, and this repository contains the bootstrap documents,
   the adopted guide, and the pinned `1.0.0-rc.2` snapshot.
-- No application code exists yet. C01 creates the CMake project, CI, and the
-  first window.
-- `make check` and the screenshot baselines do not exist until C01 and C03.
-- Next: C01 Task 1.
+- C01 is complete: CMake 3.25 project with Qt 6.12.1, vcpkg manifest,
+  warning-as-error builds, the application window, `--version` and `--help`,
+  TOML config with environment overrides, stderr logging with redaction, a
+  crash log, the null voice engine boundary, four Qt Test targets, CI on
+  macOS/Linux/Windows, and the documentation, header, layer, and contract
+  checks. ADR 0001 and ADR 0003 are accepted.
+- `make check` is green locally on macOS arm64 with 4 tests. CI has not been
+  observed on the hosted runners yet.
+- Next: C02 Task 1.

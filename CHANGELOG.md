@@ -15,6 +15,24 @@ No release has been tagged from this tree yet. The release process is in
 - Bootstrap of the C++20 / Qt 6 Widgets client repository: governing documents,
   the adopted third-party client guide, the C01 chunk plan, and the pinned
   `1.0.0-rc.2` protocol snapshot.
+- C01 foundation: CMake 3.25 and vcpkg build with Qt 6.12.1, a warning-as-error
+  C++20 toolchain, and presets for development, tests, and release.
+- Placeholder main window with File/Quit and Help/About, `--version`, and
+  `--help`, all before GUI startup where possible.
+- TOML configuration with `HUGINN_*` environment overrides, validation,
+  safe fallbacks, and flock URL checks.
+- stderr logging with redaction of bearer tokens, token fields, challenges,
+  signatures, and passwords.
+- Crash log with the client version, UTC time, and signal, in an owner-only
+  data directory.
+- `VoiceEngine` boundary with a null engine; the WebRTC build is gated until
+  C02.
+- Four Qt Test targets, CTest integration, and offscreen execution.
+- Repository checks for documentation links and anchors, AGPL headers, and
+  module boundaries.
+- CI for macOS, Linux, and Windows, plus documentation and pinned protocol
+  contract jobs.
+- ADR 0001 (Qt 6 Widgets and LGPL) and ADR 0003 (CMake, vcpkg, pinned Qt).
 
 ### Changed
 

@@ -1,0 +1,23 @@
+{
+  "name": "huginn-client",
+  "version-string": "0.1.0",
+  "description": "C++/Qt desktop client for the Huginn network",
+  "homepage": "https://github.com/n45037/huginn-client",
+  "license": "AGPL-3.0-or-later",
+  "builtin-baseline": "ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0",
+  "dependencies": [
+    "libsodium",
+    "nlohmann-json",
+    "sqlite3",
+    "tomlplusplus",
+    "yaml-cpp"
+  ],
+  "features": {
+    "voice": {
+      "description": "Build the WebRTC voice engine",
+      "dependencies": [
+        "webrtc"
+      ]
+    }
+  }
+}

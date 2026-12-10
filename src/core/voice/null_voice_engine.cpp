@@ -1,0 +1,35 @@
+// Huginn Client — the native, TeamSpeak-style desktop client for the Huginn network.
+// Copyright (C) 2026 Artemii Fedotov (n45037)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "core/voice/voice_engine.h"
+
+namespace huginn::voice {
+namespace {
+
+class NullVoiceEngine final : public VoiceEngine {
+public:
+    [[nodiscard]] bool available() const override { return false; }
+    [[nodiscard]] QString backendName() const override { return QStringLiteral("null"); }
+};
+
+} // namespace
+
+std::unique_ptr<VoiceEngine> create_voice_engine() {
+    // C02 replaces this with the WebRTC engine when HUGINN_VOICE_ENABLED is 1.
+    return std::make_unique<NullVoiceEngine>();
+}
+
+} // namespace huginn::voice
