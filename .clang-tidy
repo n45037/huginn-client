@@ -22,5 +22,5 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   -bugprone-narrowing-conversions
 WarningsAsErrors: ''
-HeaderFilterRegex: '^(src|tests)/'
+HeaderFilterRegex: '(^|/)(src|tests)/'
 FormatStyle: file
