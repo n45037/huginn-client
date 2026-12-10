@@ -88,13 +88,14 @@ libdatachannel stack named in `docs/PLAN.md`.
 | `test_voice_engine`, voice build | passes in 1.2 s offscreen; the factory creates and tears down the Core Audio device |
 | Linux x64, GitHub Actions | cold configure and dependencies 1494 s; app build 52 s; warm configure 7 s; 10/10 tests; installed tree 1.1 GB; `libwebrtc.a` 27 MB release, 764 MB debug |
 | macOS arm64, GitHub Actions | cold configure and dependencies 768 s; app build 12 s; warm configure 8 s; 10/10 tests; installed tree 636 MB; `libwebrtc.a` 15 MB release, 446 MB debug |
-| Windows x64, GitHub Actions | still running at hand-off |
+| Windows x64, GitHub Actions | cold configure and dependencies 3456 s; app build 68 s; warm configure 56 s; 10/10 tests; `webrtc.lib` 75 MB release, 666 MB debug |
 
 Cold numbers include source downloads and both debug and release
 configurations, which vcpkg builds by default. The hosted runs use the filesystem
 vcpkg cache, so the warm configure is seconds. The Linux test failure in the
-PulseAudio ADM is fixed by the ALSA-only feature; the Windows number is filled in
-by the same manual job once it completes.
+PulseAudio ADM is fixed by the ALSA-only feature. The Windows tree size includes
+vcpkg build and package staging, so it is not comparable with the installed-only
+numbers above; the library sizes are.
 
 ## Alternatives considered
 

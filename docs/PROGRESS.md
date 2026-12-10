@@ -45,10 +45,14 @@ Updated: 2026-12-10 by OpenCode (C07 Local store and session controller)
   [48647198980](https://github.com/n45037/huginn-client/actions/runs/48647198980)
   is green on macOS, Linux, and Windows with 14 tests. The C06 push run
   [48652433323](https://github.com/n45037/huginn-client/actions/runs/48652433323)
-  is green with 15 tests.
+  is green with 15 tests. The C07 push run
+  [48656059331](https://github.com/n45037/huginn-client/actions/runs/48656059331)
+  is green with 17 tests.
 - **Voice-spike CI:** the manual run
   [48643630296](https://github.com/n45037/huginn-client/actions/runs/48643630296)
-  is green on Ubuntu and macOS; Windows was still running at hand-off.
+  is green on Ubuntu, macOS, and Windows. The run conclusion is failure only
+  because earlier check jobs in the same dispatch were cancelled; the three
+  voice-spike jobs all succeeded.
   - Ubuntu x64: cold configure and dependencies 1494 s, app build 52 s, warm
     configure 7 s, 10/10 tests; installed tree 1.1 GB, `libwebrtc.a` 27 MB
     release / 764 MB debug.
@@ -57,7 +61,11 @@ Updated: 2026-12-10 by OpenCode (C07 Local store and session controller)
   - Fixes that made this pass: `libltdl-dev` on Linux, ALSA-only (the PulseAudio
     ADM aborted on a headless runner), and the filesystem vcpkg binary cache
     (`run-vcpkg` had exported `VCPKG_BINARY_SOURCES=clear;x-gha`).
-  - Record the Windows numbers in ADR 0002 when that job finishes.
+  - Windows x64: cold configure and dependencies 3456 s, app build 68 s, warm
+    56 s, 10/10 tests; `webrtc.lib` 75 MB release / 666 MB debug. The installed
+    tree reports 6.4 GB because Windows keeps vcpkg build and package staging
+    inside `vcpkg_installed`; it is not comparable with the installed-only
+    numbers.
 - **Git:** C02 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 
