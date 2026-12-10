@@ -1,0 +1,120 @@
+// Huginn Client — the native, TeamSpeak-style desktop client for the Huginn network.
+// Copyright (C) 2026 Artemii Fedotov (n45037)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "core/api/http_client.h"
+#include "core/api/nest_api.h"
+
+#include "fake_http_server.h"
+
+#include <QTest>
+
+namespace {
+
+QByteArray page(const QByteArray& items, const QByteArray& next) {
+    return "{\"items\":" + items + ",\"page\":{\"next\":" + next +
+           ",\"prev\":null,\"has_more\":false}}";
+}
+
+} // namespace
+
+class NestApiTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void fetchesAndPagesTheCommunity();
+    void reportsAnError();
+};
+
+void NestApiTest::fetchesAndPagesTheCommunity() {
+    FakeHttpServer server;
+    QVERIFY(server.ready());
+
+    int roomCalls = 0;
+    server.route("GET", "/api/v1/nest/rooms", [&roomCalls](const FakeHttpServer::Request&) {
+        ++roomCalls;
+        FakeHttpServer::Response response;
+        if (roomCalls == 1) {
+            response.body = page(R"([{"id":"rm_a","name":"First","position":0}])", R"("next")");
+        } else {
+            response.body = page(R"([{"id":"rm_b","name":"Second","position":1}])", "null");
+        }
+        return response;
+    });
+    server.routeJson("GET", "/api/v1/nest/channels",
+                     page(R"([{"id":"chn_a","room_id":"rm_a","type":"text","name":"# general",)"
+                          R"("topic":"Topic","position":0,"nsfw":false,"slowmode_seconds":5}])",
+                          "null"));
+    server.routeJson("GET", "/api/v1/nest/members",
+                     page(R"([{"user":{"id":"usr_a","display_name":"Ada","avatar_url":null,)"
+                          R"("created_at":"2026-12-10T12:00:00.000Z"},"nickname":null,)"
+                          R"("joined_at":"2026-12-10T12:00:00.000Z","roles":["role_a"],)"
+                          R"("timeout_until":null,"is_owner":true}])",
+                          "null"));
+    server.routeJson("GET", "/api/v1/nest/roles",
+                     page(R"([{"id":"role_a","name":"Member","color":"#336699",)"
+                          R"("permissions":"1","position":0,"hoist":true,)"
+                          R"("mentionable":true,"is_default":true,)"
+                          R"("created_at":"2026-12-10T12:00:00.000Z"}])",
+                          "null"));
+
+    huginn::api::HttpClient client;
+    huginn::api::NestApi api(client);
+    huginn::api::ApiCommunity community;
+    huginn::api::ApiError error;
+    bool done = false;
+    api.fetchCommunity(QUrl(server.url().toString() + QStringLiteral("/api/v1")),
+                       QStringLiteral("access-token-0123456789"),
+                       [&](huginn::api::ApiCommunity value, huginn::api::ApiError failure) {
+                           community = std::move(value);
+                           error = failure;
+                           done = true;
+                       });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+    QVERIFY2(!error.isError(), qPrintable(error.message));
+    QCOMPARE(roomCalls, 2);
+    QCOMPARE(community.rooms.size(), 2);
+    QCOMPARE(community.rooms.at(1).name, QStringLiteral("Second"));
+    QCOMPARE(community.channels.size(), 1);
+    QCOMPARE(community.channels.at(0).slowmodeSeconds, 5);
+    QCOMPARE(community.members.size(), 1);
+    QVERIFY(community.members.at(0).owner);
+    QCOMPARE(community.roles.size(), 1);
+    QCOMPARE(community.roles.at(0).permissions, 1U);
+}
+
+void NestApiTest::reportsAnError() {
+    FakeHttpServer server;
+    QVERIFY(server.ready());
+    server.routeJson(
+        "GET", "/api/v1/nest/rooms",
+        R"({"error":{"code":"forbidden","message":"no","details":null,"request_id":"t"}})", 403);
+    huginn::api::HttpClient client;
+    huginn::api::NestApi api(client);
+    huginn::api::ApiError error;
+    bool done = false;
+    api.fetchCommunity(QUrl(server.url().toString() + QStringLiteral("/api/v1")),
+                       QStringLiteral("access-token-0123456789"),
+                       [&](huginn::api::ApiCommunity, huginn::api::ApiError failure) {
+                           error = failure;
+                           done = true;
+                       });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+    QCOMPARE(error.code, QStringLiteral("forbidden"));
+}
+
+QTEST_GUILESS_MAIN(NestApiTest)
+
+#include "test_nest_api.moc"

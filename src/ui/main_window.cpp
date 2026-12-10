@@ -16,6 +16,9 @@
 
 #include "ui/main_window.h"
 
+#include "model/channel_tree_model.h"
+#include "ui/tree/channel_tree_delegate.h"
+
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
@@ -38,8 +41,7 @@
 #include <QTextBrowser>
 #include <QToolBar>
 #include <QToolButton>
-#include <QTreeWidget>
-#include <QTreeWidgetItem>
+#include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -255,15 +257,19 @@ QWidget* MainWindow::buildLeftPane() {
     connectionPrompt_->setAccessibleName(tr("Connection prompt"));
     layout->addWidget(connectionPrompt_, 1);
 
-    channelTree_ = new QTreeWidget(pane);
+    channelTree_ = new QTreeView(pane);
     channelTree_->setObjectName(QStringLiteral("channelTree"));
     channelTree_->setAccessibleName(tr("Channel tree"));
-    channelTree_->setColumnCount(2);
-    channelTree_->header()->setVisible(false);
+    channelModel_ = new huginn::model::ChannelTreeModel(channelTree_);
+    channelTree_->setModel(channelModel_);
+    channelTree_->setItemDelegate(new huginn::ui::ChannelTreeDelegate(channelTree_));
+    channelTree_->setHeaderHidden(true);
+    channelTree_->setRootIsDecorated(true);
+    channelTree_->setUniformRowHeights(false);
+    channelTree_->setAllColumnsShowFocus(true);
+    channelTree_->setColumnWidth(0, 240);
     channelTree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     channelTree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    channelTree_->setRootIsDecorated(true);
-    channelTree_->setUniformRowHeights(true);
     channelTree_->setVisible(false);
     layout->addWidget(channelTree_, 1);
 
@@ -442,7 +448,6 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
                                ? tr("Welcome to Huginn")
                                : state.nestName);
 
-    renderTree(state);
     renderMessages(state);
     renderStatus(state);
     renderVoiceStrip(state);
@@ -458,45 +463,13 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
     }
 }
 
-void MainWindow::renderTree(const huginn::model::ShellState& state) {
-    channelTree_->clear();
-    for (const auto& room : state.rooms) {
-        auto* roomItem = new QTreeWidgetItem(channelTree_, {room.name});
-        QFont roomFont = roomItem->font(0);
-        roomFont.setBold(true);
-        roomItem->setFont(0, roomFont);
-        roomItem->setFlags(Qt::ItemIsEnabled);
-
-        for (const auto& channel : room.channels) {
-            auto* channelItem = new QTreeWidgetItem(roomItem, {channel.name});
-            channelItem->setIcon(0, style()->standardIcon(channel.voice ? QStyle::SP_MediaVolume
-                                                                        : QStyle::SP_FileIcon));
-            if (!channel.topic.isEmpty()) {
-                channelItem->setToolTip(0, channel.topic);
-            }
-            if (channel.unreadCount > 0) {
-                channelItem->setText(1, QString::number(channel.unreadCount));
-                channelItem->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
-            }
-            if (channel.mentioned) {
-                QFont mentionFont = channelItem->font(0);
-                mentionFont.setBold(true);
-                channelItem->setFont(0, mentionFont);
-                channelItem->setForeground(0, palette().highlight());
-            }
-
-            for (const auto& participant : channel.participants) {
-                auto* participantItem = new QTreeWidgetItem(channelItem, {participant.name});
-                participantItem->setIcon(0, style()->standardIcon(participant.muted
-                                                                      ? QStyle::SP_MediaVolumeMuted
-                                                                      : QStyle::SP_MediaVolume));
-                if (participant.speaking) {
-                    participantItem->setForeground(0, QColor(QStringLiteral("#3fa34d")));
-                }
-            }
-        }
+void MainWindow::setCommunity(const huginn::model::CommunityState& community) {
+    if (channelModel_ != nullptr) {
+        channelModel_->setCommunity(community);
+        channelTree_->expandAll();
+        channelTree_->clearSelection();
+        channelTree_->setCurrentIndex({});
     }
-    channelTree_->expandAll();
 }
 
 void MainWindow::renderMessages(const huginn::model::ShellState& state) {

@@ -19,8 +19,10 @@
 #include "core/api/auth.h"
 #include "core/api/discovery.h"
 #include "core/api/http_client.h"
+#include "core/api/nest_api.h"
 #include "core/gateway/gateway_client.h"
 #include "core/store/database.h"
+#include "model/community_state.h"
 #include "model/shell_state.h"
 
 #include <QJsonObject>
@@ -64,12 +66,18 @@ signals:
     void stateChanged(huginn::model::ConnectionState state);
     void reconnecting(int seconds);
     void messageCached(qint64 sequence, const QString& channelId, const QString& messageId);
+    void communityChanged(const huginn::model::CommunityState& community);
     void resyncRequired();
     void outboxSent(const QString& nonce);
     void errorOccurred(const QString& message);
 
 private:
     void persistDispatch(qint64 sequence, const QString& event, const QJsonObject& data);
+    void syncCommunity();
+    void loadCachedCommunity();
+    void saveCommunityToCache();
+    void applyRoomEvent(const QString& event, const QString& roomId, const QJsonObject& data);
+    void applyChannelEvent(const QString& event, const QString& channelId, const QJsonObject& data);
     void scheduleOutboxRetry(int delayMs);
     void sendOutboxEntry(const store::OutboxRecord& entry);
 
@@ -77,7 +85,9 @@ private:
     store::Database database_;
     gateway::GatewayClient gateway_;
     api::HttpClient http_;
+    api::NestApi nestApi_;
     QTimer* outboxTimer_ = nullptr;
+    model::CommunityState community_;
 
     api::NestDiscovery discovery_;
     api::AuthTokens tokens_;

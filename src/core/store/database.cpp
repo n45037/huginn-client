@@ -529,6 +529,224 @@ bool Database::removeOutbox(const QString& nonce, QString* error) {
     return true;
 }
 
+bool Database::saveRoom(const RoomRow& room, QString* error) {
+    QSqlQuery query(database_);
+    query.prepare(
+        QStringLiteral("INSERT INTO rooms (nest_id, room_id, name, position) VALUES (?, ?, ?, ?) "
+                       "ON CONFLICT(nest_id, room_id) DO UPDATE SET name = excluded.name, "
+                       "position = excluded.position"));
+    query.addBindValue(room.nestId);
+    query.addBindValue(room.roomId);
+    query.addBindValue(room.name);
+    query.addBindValue(room.position);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the room could not be cached: ") + query.lastError().text();
+        }
+        return false;
+    }
+    return true;
+}
+
+QVector<RoomRow> Database::rooms(const QString& nestId, QString* error) const {
+    QVector<RoomRow> result;
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral("SELECT nest_id, room_id, name, position FROM rooms "
+                                 "WHERE nest_id = ? ORDER BY position, room_id"));
+    query.addBindValue(nestId);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the rooms could not be read: ") + query.lastError().text();
+        }
+        return result;
+    }
+    while (query.next()) {
+        RoomRow room;
+        room.nestId = query.value(0).toString();
+        room.roomId = query.value(1).toString();
+        room.name = query.value(2).toString();
+        room.position = query.value(3).toInt();
+        result.append(std::move(room));
+    }
+    return result;
+}
+
+bool Database::saveChannel(const ChannelRow& channel, QString* error) {
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral(
+        "INSERT INTO channels (nest_id, channel_id, room_id, type, name, topic, position, "
+        "nsfw, slowmode_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(nest_id, channel_id) DO UPDATE SET room_id = excluded.room_id, "
+        "type = excluded.type, name = excluded.name, topic = excluded.topic, "
+        "position = excluded.position, nsfw = excluded.nsfw, slowmode_ms = excluded.slowmode_ms"));
+    query.addBindValue(channel.nestId);
+    query.addBindValue(channel.channelId);
+    query.addBindValue(channel.roomId);
+    query.addBindValue(channel.type);
+    query.addBindValue(channel.name);
+    query.addBindValue(channel.topic);
+    query.addBindValue(channel.position);
+    query.addBindValue(channel.nsfw ? 1 : 0);
+    query.addBindValue(channel.slowmodeSeconds);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the channel could not be cached: ") + query.lastError().text();
+        }
+        return false;
+    }
+    return true;
+}
+
+QVector<ChannelRow> Database::channels(const QString& nestId, QString* error) const {
+    QVector<ChannelRow> result;
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral(
+        "SELECT nest_id, channel_id, room_id, type, name, topic, position, nsfw, slowmode_ms "
+        "FROM channels WHERE nest_id = ? ORDER BY room_id, position, channel_id"));
+    query.addBindValue(nestId);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the channels could not be read: ") + query.lastError().text();
+        }
+        return result;
+    }
+    while (query.next()) {
+        ChannelRow channel;
+        channel.nestId = query.value(0).toString();
+        channel.channelId = query.value(1).toString();
+        channel.roomId = query.value(2).toString();
+        channel.type = query.value(3).toString();
+        channel.name = query.value(4).toString();
+        channel.topic = query.value(5).toString();
+        channel.position = query.value(6).toInt();
+        channel.nsfw = query.value(7).toInt() != 0;
+        channel.slowmodeSeconds = query.value(8).toInt();
+        result.append(std::move(channel));
+    }
+    return result;
+}
+
+bool Database::saveMember(const QString& nestId, const QString& userId, const QByteArray& json,
+                          QString* error) {
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral(
+        "INSERT INTO members (nest_id, user_id, canonical_json) VALUES (?, ?, ?) "
+        "ON CONFLICT(nest_id, user_id) DO UPDATE SET canonical_json = excluded.canonical_json"));
+    query.addBindValue(nestId);
+    query.addBindValue(userId);
+    query.addBindValue(json);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the member could not be cached: ") + query.lastError().text();
+        }
+        return false;
+    }
+    return true;
+}
+
+QVector<JsonRow> Database::members(const QString& nestId, QString* error) const {
+    QVector<JsonRow> result;
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral("SELECT user_id, canonical_json FROM members WHERE nest_id = ? "
+                                 "ORDER BY user_id"));
+    query.addBindValue(nestId);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the members could not be read: ") + query.lastError().text();
+        }
+        return result;
+    }
+    while (query.next()) {
+        result.append({query.value(0).toString(), query.value(1).toByteArray()});
+    }
+    return result;
+}
+
+bool Database::saveRole(const QString& nestId, const QString& roleId, const QByteArray& json,
+                        QString* error) {
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral(
+        "INSERT INTO roles (nest_id, role_id, canonical_json) VALUES (?, ?, ?) "
+        "ON CONFLICT(nest_id, role_id) DO UPDATE SET canonical_json = excluded.canonical_json"));
+    query.addBindValue(nestId);
+    query.addBindValue(roleId);
+    query.addBindValue(json);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the role could not be cached: ") + query.lastError().text();
+        }
+        return false;
+    }
+    return true;
+}
+
+QVector<JsonRow> Database::roles(const QString& nestId, QString* error) const {
+    QVector<JsonRow> result;
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral("SELECT role_id, canonical_json FROM roles WHERE nest_id = ? "
+                                 "ORDER BY role_id"));
+    query.addBindValue(nestId);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the roles could not be read: ") + query.lastError().text();
+        }
+        return result;
+    }
+    while (query.next()) {
+        result.append({query.value(0).toString(), query.value(1).toByteArray()});
+    }
+    return result;
+}
+
+bool Database::deleteRoom(const QString& nestId, const QString& roomId, QString* error) {
+    if (!database_.transaction()) {
+        return false;
+    }
+    QSqlQuery messages(database_);
+    messages.prepare(
+        QStringLiteral("DELETE FROM messages WHERE channel_id IN (SELECT channel_id FROM channels "
+                       "WHERE nest_id = ? AND room_id = ?)"));
+    messages.addBindValue(nestId);
+    messages.addBindValue(roomId);
+    QSqlQuery channels(database_);
+    channels.prepare(QStringLiteral("DELETE FROM channels WHERE nest_id = ? AND room_id = ?"));
+    channels.addBindValue(nestId);
+    channels.addBindValue(roomId);
+    QSqlQuery room(database_);
+    room.prepare(QStringLiteral("DELETE FROM rooms WHERE nest_id = ? AND room_id = ?"));
+    room.addBindValue(nestId);
+    room.addBindValue(roomId);
+    if (!messages.exec() || !channels.exec() || !room.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the cached room could not be removed");
+        }
+        database_.rollback();
+        return false;
+    }
+    return database_.commit();
+}
+
+bool Database::deleteChannel(const QString& nestId, const QString& channelId, QString* error) {
+    if (!database_.transaction()) {
+        return false;
+    }
+    QSqlQuery messages(database_);
+    messages.prepare(QStringLiteral("DELETE FROM messages WHERE channel_id = ?"));
+    messages.addBindValue(channelId);
+    QSqlQuery channel(database_);
+    channel.prepare(QStringLiteral("DELETE FROM channels WHERE nest_id = ? AND channel_id = ?"));
+    channel.addBindValue(nestId);
+    channel.addBindValue(channelId);
+    if (!messages.exec() || !channel.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the cached channel could not be removed");
+        }
+        database_.rollback();
+        return false;
+    }
+    return database_.commit();
+}
+
 bool Database::clearNestData(const QString& nestId, QString* error) {
     if (!database_.transaction()) {
         if (error != nullptr) {

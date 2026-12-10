@@ -84,6 +84,8 @@ set(HUGINN_CORE_SOURCES
     src/core/api/flock.h
     src/core/api/http_client.cpp
     src/core/api/http_client.h
+    src/core/api/nest_api.cpp
+    src/core/api/nest_api.h
     src/core/build_info.cpp
     src/core/build_info.h
     src/core/identity/identity.cpp
@@ -101,6 +103,9 @@ set(HUGINN_CORE_SOURCES
     src/core/identity/secure_store.cpp
     src/core/identity/secure_store.h
     src/core/voice/voice_engine.h
+    src/model/channel_tree_model.cpp
+    src/model/channel_tree_model.h
+    src/model/community_state.h
     src/model/connection_service.h
 )
 
@@ -155,6 +160,8 @@ add_library(huginn-ui STATIC
     src/ui/dialogs/onboarding_dialog.h
     src/ui/main_window.cpp
     src/ui/main_window.h
+    src/ui/tree/channel_tree_delegate.cpp
+    src/ui/tree/channel_tree_delegate.h
     src/ui/theme.cpp
     src/ui/theme.h
 )
@@ -169,6 +176,7 @@ if(HUGINN_BUILD_TESTS)
     enable_testing()
     set(HUGINN_UNIT_TESTS
         test_build_info
+        test_channel_tree_model
         test_config
         test_crash_report
         test_identity
@@ -188,7 +196,7 @@ if(HUGINN_BUILD_TESTS)
     endforeach()
 
     add_executable(test_main_window tests/widgets/test_main_window.cpp)
-    target_link_libraries(test_main_window PRIVATE huginn-ui Qt6::Test huginn-warnings)
+    target_link_libraries(test_main_window PRIVATE huginn-ui huginn-core Qt6::Test huginn-warnings)
     target_compile_definitions(test_main_window PRIVATE
         HUGINN_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/widgets"
     )
@@ -202,6 +210,14 @@ if(HUGINN_BUILD_TESTS)
     target_include_directories(test_auth PRIVATE tests/integration)
     add_test(NAME test_auth COMMAND test_auth)
     set_tests_properties(test_auth PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_nest_api tests/integration/test_nest_api.cpp)
+    target_link_libraries(test_nest_api PRIVATE huginn-core Qt6::Test huginn-warnings)
+    target_include_directories(test_nest_api PRIVATE tests/integration)
+    add_test(NAME test_nest_api COMMAND test_nest_api)
+    set_tests_properties(test_nest_api PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 

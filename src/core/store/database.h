@@ -52,6 +52,30 @@ struct OutboxRecord {
     QString nextRetryAt;
 };
 
+struct RoomRow {
+    QString nestId;
+    QString roomId;
+    QString name;
+    int position = 0;
+};
+
+struct ChannelRow {
+    QString nestId;
+    QString channelId;
+    QString roomId;
+    QString type;
+    QString name;
+    QString topic;
+    int position = 0;
+    bool nsfw = false;
+    int slowmodeSeconds = 0;
+};
+
+struct JsonRow {
+    QString id;
+    QByteArray canonicalJson;
+};
+
 struct BookmarkRecord {
     QString url;
     QString displayName;
@@ -104,6 +128,20 @@ public:
     bool removeOutbox(const QString& nonce, QString* error = nullptr);
 
     /// Removes cached rooms, channels, members, roles, and messages for a nest.
+    bool saveRoom(const RoomRow& room, QString* error = nullptr);
+    [[nodiscard]] QVector<RoomRow> rooms(const QString& nestId, QString* error = nullptr) const;
+    bool saveChannel(const ChannelRow& channel, QString* error = nullptr);
+    [[nodiscard]] QVector<ChannelRow> channels(const QString& nestId,
+                                               QString* error = nullptr) const;
+    bool saveMember(const QString& nestId, const QString& userId, const QByteArray& json,
+                    QString* error = nullptr);
+    [[nodiscard]] QVector<JsonRow> members(const QString& nestId, QString* error = nullptr) const;
+    bool saveRole(const QString& nestId, const QString& roleId, const QByteArray& json,
+                  QString* error = nullptr);
+    [[nodiscard]] QVector<JsonRow> roles(const QString& nestId, QString* error = nullptr) const;
+    bool deleteRoom(const QString& nestId, const QString& roomId, QString* error = nullptr);
+    bool deleteChannel(const QString& nestId, const QString& channelId, QString* error = nullptr);
+
     bool clearNestData(const QString& nestId, QString* error = nullptr);
 
 private:

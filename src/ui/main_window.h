@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "model/community_state.h"
 #include "model/shell_state.h"
 
 #include <QMainWindow>
@@ -28,7 +29,11 @@ class QTabWidget;
 class QTextBrowser;
 class QToolBar;
 class QToolButton;
-class QTreeWidget;
+class QTreeView;
+
+namespace huginn::model {
+class ChannelTreeModel;
+}
 
 class MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -39,6 +44,10 @@ public:
     /// Renders a plain value snapshot. The session controller will call this
     /// with real data from C06 onward; tests call it with fixtures.
     void setShellState(const huginn::model::ShellState& state);
+
+    /// Renders the live community snapshot. The session controller owns the
+    /// data; the view never fetches it.
+    void setCommunity(const huginn::model::CommunityState& community);
 
 signals:
     void connectRequested();
@@ -55,7 +64,6 @@ private:
     QWidget* buildVoiceStrip();
     void buildStatusBar();
 
-    void renderTree(const huginn::model::ShellState& state);
     void renderMessages(const huginn::model::ShellState& state);
     void renderStatus(const huginn::model::ShellState& state);
     void renderVoiceStrip(const huginn::model::ShellState& state);
@@ -65,7 +73,8 @@ private:
 
     QString aboutText_;
 
-    QTreeWidget* channelTree_ = nullptr;
+    QTreeView* channelTree_ = nullptr;
+    huginn::model::ChannelTreeModel* channelModel_ = nullptr;
     QLabel* connectionPrompt_ = nullptr;
     QTabWidget* tabs_ = nullptr;
     QWidget* serverTab_ = nullptr;

@@ -24,6 +24,7 @@
 #include "core/identity/secure_store.h"
 #include "core/session/session_controller.h"
 #include "core/voice/voice_engine.h"
+#include "model/community_state.h"
 #include "model/connection_service.h"
 #include "model/shell_state.h"
 #include "ui/dialogs/connect_dialog.h"
@@ -223,6 +224,8 @@ int main(int argc, char* argv[]) {
                              huginn::model::ConnectionState::Reconnecting, seconds,
                              QStringLiteral("Connection lost. Reconnecting in %1s…").arg(seconds));
                      });
+    QObject::connect(session, &huginn::session::SessionController::communityChanged, &window,
+                     &MainWindow::setCommunity);
     QObject::connect(session, &huginn::session::SessionController::errorOccurred, &window,
                      [&applyState](const QString& message) {
                          applyState(huginn::model::ConnectionState::Offline, 0, message);

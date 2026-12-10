@@ -17,6 +17,7 @@
 #include "core/session/session_controller.h"
 
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QTimer>
 #include <QUuid>
@@ -44,7 +45,8 @@ QUrl endpoint(const QUrl& base, const QString& path) {
 } // namespace
 
 SessionController::SessionController(QString dataDir, QObject* parent)
-    : QObject(parent), dataDir_(std::move(dataDir)), outboxTimer_(new QTimer(this)) {
+    : QObject(parent), dataDir_(std::move(dataDir)), nestApi_(http_),
+      outboxTimer_(new QTimer(this)) {
     outboxTimer_->setSingleShot(true);
     connect(outboxTimer_, &QTimer::timeout, this, &SessionController::flushOutbox);
 
@@ -52,6 +54,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
             [this](model::ConnectionState state) {
                 emit stateChanged(state);
                 if (state == model::ConnectionState::Online) {
+                    syncCommunity();
                     flushOutbox();
                 }
             });
@@ -67,7 +70,10 @@ SessionController::SessionController(QString dataDir, QObject* parent)
             emit errorOccurred(error);
             return;
         }
+        community_ = {};
+        emit communityChanged(community_);
         emit resyncRequired();
+        syncCommunity();
     });
     connect(&gateway_, &gateway::GatewayClient::authRejected, this,
             &SessionController::errorOccurred);
@@ -115,6 +121,8 @@ void SessionController::start(const api::NestDiscovery& discovery, const api::Au
         emit errorOccurred(error);
     }
 
+    loadCachedCommunity();
+    emit communityChanged(community_);
     started_ = true;
     gateway_.setAutoAck(false);
     gateway_.start(discovery_, tokens_);
@@ -154,6 +162,23 @@ void SessionController::persistDispatch(qint64 sequence, const QString& event,
             emit messageCached(sequence, message.channelId, message.messageId);
             return;
         }
+    } else if (event == QStringLiteral("room.create") || event == QStringLiteral("room.update")) {
+        applyRoomEvent(event, data.value(QStringLiteral("id")).toString(), data);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("room.delete")) {
+        applyRoomEvent(event, data.value(QStringLiteral("room_id")).toString(), data);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("channel.create") ||
+               event == QStringLiteral("channel.update")) {
+        applyChannelEvent(event, data.value(QStringLiteral("id")).toString(), data);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("channel.delete")) {
+        applyChannelEvent(event, data.value(QStringLiteral("channel_id")).toString(), data);
+        gateway_.acknowledge(sequence);
+        return;
     } else if (event == QStringLiteral("message.delete")) {
         const QString channelId = data.value(QStringLiteral("channel_id")).toString();
         const QString messageId = data.value(QStringLiteral("message_id")).toString();
@@ -256,6 +281,237 @@ void SessionController::sendOutboxEntry(const store::OutboxRecord& entry) {
                 &error);
             scheduleOutboxRetry(delay);
         });
+}
+
+void SessionController::loadCachedCommunity() {
+    community_ = {};
+    community_.nestId = discovery_.nestId;
+    community_.nestName = discovery_.nestName;
+    if (!database_.isOpen()) {
+        return;
+    }
+    for (const auto& room : database_.rooms(discovery_.nestId)) {
+        community_.rooms.append({room.roomId, room.name, room.position});
+    }
+    for (const auto& channel : database_.channels(discovery_.nestId)) {
+        model::CommunityChannel row;
+        row.id = channel.channelId;
+        row.roomId = channel.roomId;
+        row.type = channel.type;
+        row.name = channel.name;
+        row.topic = channel.topic;
+        row.position = channel.position;
+        row.nsfw = channel.nsfw;
+        row.slowmodeSeconds = channel.slowmodeSeconds;
+        community_.channels.append(std::move(row));
+    }
+}
+
+void SessionController::saveCommunityToCache() {
+    if (!database_.isOpen()) {
+        return;
+    }
+    for (const auto& room : community_.rooms) {
+        store::RoomRow row;
+        row.nestId = discovery_.nestId;
+        row.roomId = room.id;
+        row.name = room.name;
+        row.position = room.position;
+        database_.saveRoom(row);
+    }
+    for (const auto& channel : community_.channels) {
+        store::ChannelRow row;
+        row.nestId = discovery_.nestId;
+        row.channelId = channel.id;
+        row.roomId = channel.roomId;
+        row.type = channel.type;
+        row.name = channel.name;
+        row.topic = channel.topic;
+        row.position = channel.position;
+        row.nsfw = channel.nsfw;
+        row.slowmodeSeconds = channel.slowmodeSeconds;
+        database_.saveChannel(row);
+    }
+    for (const auto& member : community_.members) {
+        QJsonObject object;
+        object[QStringLiteral("user_id")] = member.userId;
+        object[QStringLiteral("display_name")] = member.displayName;
+        object[QStringLiteral("nickname")] = member.nickname;
+        object[QStringLiteral("roles")] = QJsonArray::fromStringList(member.roleIds);
+        object[QStringLiteral("is_owner")] = member.owner;
+        database_.saveMember(discovery_.nestId, member.userId,
+                             QJsonDocument(object).toJson(QJsonDocument::Compact));
+    }
+    for (const auto& role : community_.roles) {
+        QJsonObject object;
+        object[QStringLiteral("id")] = role.id;
+        object[QStringLiteral("name")] = role.name;
+        object[QStringLiteral("color")] = role.color;
+        object[QStringLiteral("position")] = role.position;
+        object[QStringLiteral("is_default")] = role.isDefault;
+        database_.saveRole(discovery_.nestId, role.id,
+                           QJsonDocument(object).toJson(QJsonDocument::Compact));
+    }
+}
+
+void SessionController::syncCommunity() {
+    if (!started_ || discovery_.apiBaseUrl.isEmpty() ||
+        gateway_.state() != model::ConnectionState::Online) {
+        return;
+    }
+    nestApi_.fetchCommunity(discovery_.apiBaseUrl, tokens_.accessToken,
+                            [this](api::ApiCommunity api, api::ApiError error) {
+                                if (error.isError()) {
+                                    emit errorOccurred(
+                                        error.message.isEmpty()
+                                            ? QStringLiteral("The community list could not be "
+                                                             "loaded.")
+                                            : error.message);
+                                    return;
+                                }
+                                community_.nestId = discovery_.nestId;
+                                community_.nestName = discovery_.nestName;
+                                community_.rooms.clear();
+                                community_.channels.clear();
+                                community_.members.clear();
+                                community_.roles.clear();
+                                for (const auto& room : api.rooms) {
+                                    community_.rooms.append({room.id, room.name, room.position});
+                                }
+                                for (const auto& channel : api.channels) {
+                                    model::CommunityChannel row;
+                                    row.id = channel.id;
+                                    row.roomId = channel.roomId;
+                                    row.type = channel.type;
+                                    row.name = channel.name;
+                                    row.topic = channel.topic;
+                                    row.position = channel.position;
+                                    row.nsfw = channel.nsfw;
+                                    row.slowmodeSeconds = channel.slowmodeSeconds;
+                                    community_.channels.append(std::move(row));
+                                }
+                                for (const auto& member : api.members) {
+                                    model::CommunityMember row;
+                                    row.userId = member.userId;
+                                    row.displayName = member.displayName;
+                                    row.nickname = member.nickname;
+                                    row.roleIds = member.roleIds;
+                                    row.owner = member.owner;
+                                    community_.members.append(std::move(row));
+                                }
+                                for (const auto& role : api.roles) {
+                                    model::CommunityRole row;
+                                    row.id = role.id;
+                                    row.name = role.name;
+                                    row.color = role.color;
+                                    row.permissions = role.permissions;
+                                    row.position = role.position;
+                                    row.hoist = role.hoist;
+                                    row.mentionable = role.mentionable;
+                                    row.isDefault = role.isDefault;
+                                    community_.roles.append(std::move(row));
+                                }
+                                saveCommunityToCache();
+                                emit communityChanged(community_);
+                            });
+}
+
+void SessionController::applyRoomEvent(const QString& event, const QString& roomId,
+                                       const QJsonObject& data) {
+    if (roomId.isEmpty()) {
+        return;
+    }
+    if (event == QStringLiteral("room.delete")) {
+        community_.rooms.erase(
+            std::remove_if(community_.rooms.begin(), community_.rooms.end(),
+                           [&roomId](const auto& room) { return room.id == roomId; }),
+            community_.rooms.end());
+        community_.channels.erase(
+            std::remove_if(community_.channels.begin(), community_.channels.end(),
+                           [&roomId](const auto& channel) { return channel.roomId == roomId; }),
+            community_.channels.end());
+        if (database_.isOpen()) {
+            database_.deleteRoom(discovery_.nestId, roomId);
+        }
+        emit communityChanged(community_);
+        return;
+    }
+    model::CommunityRoom room;
+    room.id = roomId;
+    room.name = QString::fromStdString(data.value(QStringLiteral("name")).toString().toStdString());
+    room.position = data.value(QStringLiteral("position")).toInt();
+    bool found = false;
+    for (auto& existing : community_.rooms) {
+        if (existing.id == roomId) {
+            existing = room;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        community_.rooms.append(room);
+    }
+    if (database_.isOpen()) {
+        store::RoomRow row;
+        row.nestId = discovery_.nestId;
+        row.roomId = roomId;
+        row.name = room.name;
+        row.position = room.position;
+        database_.saveRoom(row);
+    }
+    emit communityChanged(community_);
+}
+
+void SessionController::applyChannelEvent(const QString& event, const QString& channelId,
+                                          const QJsonObject& data) {
+    if (channelId.isEmpty()) {
+        return;
+    }
+    if (event == QStringLiteral("channel.delete")) {
+        community_.channels.erase(
+            std::remove_if(community_.channels.begin(), community_.channels.end(),
+                           [&channelId](const auto& channel) { return channel.id == channelId; }),
+            community_.channels.end());
+        if (database_.isOpen()) {
+            database_.deleteChannel(discovery_.nestId, channelId);
+        }
+        emit communityChanged(community_);
+        return;
+    }
+    model::CommunityChannel channel;
+    channel.id = channelId;
+    channel.roomId = data.value(QStringLiteral("room_id")).toString();
+    channel.type = data.value(QStringLiteral("type")).toString();
+    channel.name = data.value(QStringLiteral("name")).toString();
+    channel.topic = data.value(QStringLiteral("topic")).toString();
+    channel.position = data.value(QStringLiteral("position")).toInt();
+    channel.nsfw = data.value(QStringLiteral("nsfw")).toBool();
+    channel.slowmodeSeconds = data.value(QStringLiteral("slowmode_seconds")).toInt();
+    bool found = false;
+    for (auto& existing : community_.channels) {
+        if (existing.id == channelId) {
+            existing = channel;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        community_.channels.append(channel);
+    }
+    if (database_.isOpen()) {
+        store::ChannelRow row;
+        row.nestId = discovery_.nestId;
+        row.channelId = channelId;
+        row.roomId = channel.roomId;
+        row.type = channel.type;
+        row.name = channel.name;
+        row.topic = channel.topic;
+        row.position = channel.position;
+        row.nsfw = channel.nsfw;
+        row.slowmodeSeconds = channel.slowmodeSeconds;
+        database_.saveChannel(row);
+    }
+    emit communityChanged(community_);
 }
 
 void SessionController::scheduleOutboxRetry(int delayMs) {

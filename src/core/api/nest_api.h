@@ -1,0 +1,88 @@
+// Huginn Client — the native, TeamSpeak-style desktop client for the Huginn network.
+// Copyright (C) 2026 Artemii Fedotov (n45037)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include "core/api/api_error.h"
+
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+#include <QVector>
+
+#include <functional>
+
+namespace huginn::api {
+
+class HttpClient;
+
+struct ApiRoom {
+    QString id;
+    QString name;
+    int position = 0;
+};
+
+struct ApiChannel {
+    QString id;
+    QString roomId;
+    QString type;
+    QString name;
+    QString topic;
+    int position = 0;
+    bool nsfw = false;
+    int slowmodeSeconds = 0;
+};
+
+struct ApiMember {
+    QString userId;
+    QString displayName;
+    QString nickname;
+    QStringList roleIds;
+    bool owner = false;
+};
+
+struct ApiRole {
+    QString id;
+    QString name;
+    QString color;
+    quint64 permissions = 0;
+    int position = 0;
+    bool hoist = false;
+    bool mentionable = false;
+    bool isDefault = false;
+};
+
+struct ApiCommunity {
+    QVector<ApiRoom> rooms;
+    QVector<ApiChannel> channels;
+    QVector<ApiMember> members;
+    QVector<ApiRole> roles;
+};
+
+/// Fetches the community state from the nest REST API, following opaque
+/// cursors. All calls are asynchronous.
+class NestApi final {
+public:
+    explicit NestApi(HttpClient& client);
+
+    void fetchCommunity(const QUrl& apiBaseUrl, const QString& accessToken,
+                        std::function<void(ApiCommunity, ApiError)> callback);
+
+private:
+    HttpClient& client_;
+};
+
+} // namespace huginn::api

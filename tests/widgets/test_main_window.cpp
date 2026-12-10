@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "model/channel_tree_model.h"
+#include "model/community_state.h"
 #include "model/shell_state.h"
 #include "ui/main_window.h"
 #include "ui/theme.h"
@@ -28,7 +30,7 @@
 #include <QTabWidget>
 #include <QTest>
 #include <QTextBrowser>
-#include <QTreeWidget>
+#include <QTreeView>
 
 namespace {
 
@@ -88,6 +90,37 @@ ShellState connectedState() {
     state.voiceChannelName = QStringLiteral("Lounge");
     state.voiceParticipantCount = 2;
     return state;
+}
+
+huginn::model::CommunityState communityForTest() {
+    huginn::model::CommunityState community;
+    community.nestId = QStringLiteral("nst_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    community.nestName = QStringLiteral("Test Nest");
+    community.rooms = {
+        {QStringLiteral("rm_01ARZ3NDEKTSV4RRFFQ69G5FAV"), QStringLiteral("General"), 0},
+        {QStringLiteral("rm_01ARZ3NDEKTSV4RRFFQ69G5FBW"), QStringLiteral("Voice"), 1},
+    };
+    huginn::model::CommunityChannel general;
+    general.id = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    general.roomId = community.rooms.at(0).id;
+    general.type = QStringLiteral("text");
+    general.name = QStringLiteral("# general");
+    general.topic = QStringLiteral("Everything and anything");
+    general.unreadCount = 3;
+    general.mentioned = true;
+    huginn::model::CommunityChannel offTopic = general;
+    offTopic.id = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW");
+    offTopic.name = QStringLiteral("# off-topic");
+    offTopic.topic.clear();
+    offTopic.unreadCount = 0;
+    offTopic.mentioned = false;
+    huginn::model::CommunityChannel lounge;
+    lounge.id = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX");
+    lounge.roomId = community.rooms.at(1).id;
+    lounge.type = QStringLiteral("voice");
+    lounge.name = QStringLiteral("Lounge");
+    community.channels = {general, offTopic, lounge};
+    return community;
 }
 
 ShellState reconnectingState() {
@@ -177,7 +210,7 @@ void MainWindowTest::disconnectedShell() {
 
     QCOMPARE(window.windowTitle(), QStringLiteral("Huginn"));
     auto* prompt = window.findChild<QLabel*>(QStringLiteral("connectionPrompt"));
-    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("channelTree"));
+    auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"));
     auto* composer = window.findChild<QPlainTextEdit*>(QStringLiteral("composer"));
     auto* send = window.findChild<QPushButton*>(QStringLiteral("sendButton"));
     QVERIFY(prompt != nullptr);
@@ -200,11 +233,12 @@ void MainWindowTest::connectedShell() {
     huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
     MainWindow window(QStringLiteral("about"));
     window.setShellState(connectedState());
+    window.setCommunity(communityForTest());
     window.show();
     QCoreApplication::processEvents();
 
     QCOMPARE(window.windowTitle(), QStringLiteral("Huginn — Test Nest"));
-    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("channelTree"));
+    auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"));
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("mainTabs"));
     auto* chat = window.findChild<QTextBrowser*>(QStringLiteral("chatView"));
     auto* composer = window.findChild<QPlainTextEdit*>(QStringLiteral("composer"));
@@ -222,8 +256,8 @@ void MainWindowTest::connectedShell() {
     QVERIFY(latency);
     QVERIFY(user);
     QVERIFY(tree->isVisible());
-    QCOMPARE(tree->topLevelItemCount(), 2);
-    QVERIFY(tree->topLevelItem(0)->childCount() == 2);
+    QCOMPARE(tree->model()->rowCount(), 2);
+    QVERIFY(tree->model()->rowCount(tree->model()->index(0, 0)) == 2);
     QCOMPARE(tabs->count(), 2);
     QCOMPARE(tabs->tabText(1), QStringLiteral("# general"));
     QVERIFY(chat->toPlainText().contains(QStringLiteral("Welcome to the test nest.")));
@@ -270,6 +304,7 @@ void MainWindowTest::screenshots() {
     MainWindow window(QStringLiteral("about"));
     if (state == 1) {
         window.setShellState(connectedState());
+        window.setCommunity(communityForTest());
     } else if (state == 2) {
         window.setShellState(reconnectingState());
     }
