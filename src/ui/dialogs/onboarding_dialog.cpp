@@ -332,7 +332,7 @@ void OnboardingDialog::confirmPhrase() {
         return;
     }
     confirmError_->setVisible(false);
-    phrase_.fill(QLatin1Char(' '));
+    phrase_.fill(QChar::Null);
     words_.clear();
     publicKeyLabel_->setText(service_.publicKeyBase64Url());
     backendLabel_->setText(tr("Saved in: %1").arg(service_.backendName()));

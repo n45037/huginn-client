@@ -100,6 +100,7 @@ QString encodeMnemonic(const QByteArray& seed, QString* error) {
         }
         words.append(QString::fromLatin1(kBip39English[index]));
     }
+    sodium_memzero(bits.data(), bits.size());
     return words.join(QLatin1Char(' '));
 }
 
@@ -148,6 +149,7 @@ QByteArray decodeMnemonic(const QString& mnemonic, QString* error) {
     }
 
     QByteArray seed(reinterpret_cast<const char*>(entropy.data()), kSeedSize);
+    sodium_memzero(bits.data(), bits.size());
     sodium_memzero(entropy.data(), entropy.size());
     return seed;
 }
