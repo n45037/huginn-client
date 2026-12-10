@@ -52,7 +52,7 @@ once, camera video, screen sharing, direct messages, mobile, and web.
   port.
 - A voice build (`HUGINN_VOICE=ON`) also needs `nasm`, the vcpkg `webrtc`
   port, and on Linux the ALSA and PulseAudio development headers
-  (`libasound2-dev`, `libpulse-dev`). The first build compiles libwebrtc and is
+  (`libasound2-dev`). The first build compiles libwebrtc and is
   slow; later builds use the vcpkg binary cache.
 - On Linux, qtkeychain needs `libsecret-1-dev`; macOS uses the Security
   framework and Windows uses Credential Manager.

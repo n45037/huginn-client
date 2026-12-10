@@ -32,9 +32,12 @@ libdatachannel stack named in `docs/PLAN.md`.
    baseline `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0`.
 2. Select it with the `voice` manifest feature. `HUGINN_VOICE=ON` maps to that
    feature and compiles `WebRtcVoiceEngine`; `OFF` compiles the null engine.
-3. Enable the port's `alsa` and `pulseaudio` features on Linux. They are inert
-   on macOS and Windows and give Linux a real audio device module. No X11 or
-   PipeWire screen-capture paths are enabled; video is not used.
+3. Enable the port's `alsa` feature on Linux. It is inert on macOS and Windows
+   and gives Linux a real audio device module; PulseAudio and PipeWire are
+   reached through the ALSA plugin. The port's `pulseaudio` feature is not
+   enabled: its ADM aborts on a headless runner with no PulseAudio server
+   (`audio_device_pulse_linux.cc` thread check) before any device is opened. No
+   X11 or PipeWire screen-capture paths are enabled; video is not used.
 4. Keep the `VoiceEngine` boundary. C02 proves construction of the peer
    connection factory and the default media stack; C10 adds the session,
    signaling, and device lifecycle behind the same interface.
@@ -60,7 +63,7 @@ libdatachannel stack named in `docs/PLAN.md`.
   budget and may drop unused codec binaries.
 - `THIRD_PARTY_NOTICES.md` gains libwebrtc, its patent grant, pffft, Abseil,
   libsrtp, libvpx, libyuv, AOM, jsoncpp, and OpenSSL notices.
-- Linux needs `libasound2-dev` and `libpulse-dev` at build time, plus `nasm`
+- Linux needs `libasound2-dev` at build time, plus `nasm`
   for the codec assembly on all three platforms. macOS installs `nasm` with
   Homebrew; the Windows runner gets it from vcpkg.
 - The engine uses libwebrtc's threads, not Qt threads. Callbacks are forwarded
@@ -83,8 +86,8 @@ libdatachannel stack named in `docs/PLAN.md`.
 | `huginn-client`, `HUGINN_VOICE=ON`, debug | 76 MB |
 | `huginn-client`, `HUGINN_VOICE=ON`, release | 23 MB unstripped, 19 MB stripped |
 | `test_voice_engine`, voice build | passes in 1.2 s offscreen; the factory creates and tears down the Core Audio device |
-| Linux x64 cold configure and dependencies, GitHub Actions | 37m23s; app build 24s; compiles and links with GCC |
-| Linux x64 warm configure, GitHub Actions | still running at hand-off; appears to rebuild instead of using the binary cache |
+| Linux x64 cold configure and dependencies, GitHub Actions | 37m23s; app build 24s; compiles and links with GCC; test aborts in the PulseAudio ADM, fixed by the ALSA-only feature |
+| Linux x64 warm configure, GitHub Actions | rebuilt in 36m because `run-vcpkg` set `VCPKG_BINARY_SOURCES=clear;x-gha`; the job now points vcpkg at the filesystem cache |
 | Windows x64, GitHub Actions | cold configure still running at hand-off |
 
 Cold numbers include source downloads on the development machine and both

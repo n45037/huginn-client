@@ -19,8 +19,7 @@
         {
           "name": "webrtc",
           "features": [
-            "alsa",
-            "pulseaudio"
+            "alsa"
           ]
         }
       ]

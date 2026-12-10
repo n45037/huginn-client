@@ -37,8 +37,10 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   [48610762991](https://github.com/n45037/huginn-client/actions/runs/48610762991)).
   The C02 push run
   [48622140883](https://github.com/n45037/huginn-client/actions/runs/48622140883)
-  is green on macOS, Linux, and Windows with the new `nasm` install and the five
-  tests.
+  is green on macOS, Linux, and Windows.
+- The C03 and C04 push runs are green on all three platforms, including the
+  qtkeychain 0.18.0 build and `libsecret-1-dev` on Linux. The latest full run is
+  [48642119633](https://github.com/n45037/huginn-client/actions/runs/48642119633).
 - **Voice-spike CI is not green yet.** The manual `voice-spike` job
   (`workflow_dispatch`) needs its first successful hosted run:
   - The first dispatch was cancelled by a concurrent push because the old
@@ -56,10 +58,13 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
     configure, tests, and sizes were still running; Windows was still in its
     cold configure; the macOS job was cancelled in the queue. Numbers are not
     in ADR 0002 yet.
-  - The Ubuntu warm configure step appears to rebuild the port instead of
-    restoring from `VCPKG_DEFAULT_BINARY_CACHE` (local warm configure is 7.8 s).
-    Investigate the CI cache wiring before trusting the warm CI number. The
-    cold number and the compile/link proof are the useful results.
+  - The Ubuntu warm configure rebuilt for 36 minutes because `run-vcpkg`
+    exports `VCPKG_BINARY_SOURCES=clear;x-gha`, which bypasses the filesystem
+    cache. The voice job now sets `VCPKG_BINARY_SOURCES` to the filesystem cache
+    on every configure step.
+  - `test_voice_engine` aborted on the headless runner in the PulseAudio ADM
+    (`audio_device_pulse_linux.cc`, thread check). The `voice` feature now
+    enables ALSA only; PulseAudio and PipeWire go through the ALSA plugin.
   - Until the run is green, treat the hosted Linux and Windows voice builds as
     partially verified: Linux configure/build passed, Linux tests and all
     Windows steps are pending.
@@ -156,7 +161,7 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
   redaction instead of changing the global level.
 - **Linux and Windows voice builds are unverified.** The manual `voice-spike`
   workflow needs its first successful run. Linux needs `nasm`,
-  `libasound2-dev`, `libpulse-dev`, and `libltdl-dev`; macOS needs `nasm`;
+  `libasound2-dev` and `libltdl-dev`; macOS needs `nasm`;
   Windows gets `nasm` from vcpkg. The first Linux attempt failed on `libxcrypt`
   before the workflow installed `libltdl-dev`.
 - **No protocol, network, store, or session code.** C05–C09. Tokens are not
@@ -197,8 +202,10 @@ Updated: 2026-12-10 by OpenCode (C04 Identity and onboarding)
 - **The `webrtc` port needs `nasm`.** It does not acquire it automatically on
   macOS or Linux. `brew install nasm` / `apt install nasm`. Without it the port
   stops with "Could not find nasm" after fetching webrtc.
-- **Linux voice also needs the audio headers.** `apt install libasound2-dev
-  libpulse-dev`; otherwise the `alsa`/`pulseaudio` features fail.
+- **Linux voice needs ALSA headers only.** `apt install libasound2-dev`. The
+  port's `pulseaudio` feature is deliberately off: its ADM aborts on a headless
+  runner before opening a device. PulseAudio and PipeWire are reached through
+  the ALSA plugin.
 - **The upstream `pffft` download is dead.** `bitbucket.org/jpommier/pffft`
   returns HTTP 410 because the workspace was deactivated in December 2026. The
   project overlay `ports/pffft` serves the Chromium third_party copy at the
@@ -396,7 +403,8 @@ ctest --test-dir build/voice --output-on-failure
 - Added `test_identity`, `test_secure_store`, `test_identity_manager`, and
   `test_onboarding`. `make check` is green with 10 tests; a fresh offscreen
   start shows onboarding without a crash.
-- Added `libsecret-1-dev` to the Linux CI images for qtkeychain.
+- Added `libsecret-1-dev` to the Linux CI images for qtkeychain. The C03/C04
+  push run is green on macOS, Linux, and Windows.
 
 ### 2026-12-10 — C03 Design system and static shell
 - Added `src/ui/theme.*`: light and dark tokens, a full `QPalette`, a small
