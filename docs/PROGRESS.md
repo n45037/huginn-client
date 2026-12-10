@@ -42,7 +42,9 @@ Updated: 2026-12-10 by OpenCode (C06 Gateway client and connection state)
 - The C03 and C04 push runs are green on all three platforms, including the
   qtkeychain 0.18.0 build and `libsecret-1-dev` on Linux. The C05 push run
   [48647198980](https://github.com/n45037/huginn-client/actions/runs/48647198980)
-  is green on macOS, Linux, and Windows with 14 tests.
+  is green on macOS, Linux, and Windows with 14 tests. The C06 push run
+  [48652433323](https://github.com/n45037/huginn-client/actions/runs/48652433323)
+  is green with 15 tests.
 - **Voice-spike CI:** the manual run
   [48643630296](https://github.com/n45037/huginn-client/actions/runs/48643630296)
   is green on Ubuntu and macOS; Windows was still running at hand-off.
