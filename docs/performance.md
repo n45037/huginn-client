@@ -1,7 +1,7 @@
 # Performance
 
-Status: bootstrap. The budget below is binding from C01. C03 records the first
-baseline and C13 tunes against it.
+Status: C03 recorded the first shell baseline. The budget below is binding from
+C01; C13 tunes against it.
 
 ## Budget
 
@@ -51,10 +51,19 @@ when their feature is expected to move a number.
 
 | Date | Build | Start | Idle RSS | Voice RSS | Idle CPU | Scroll | Notes |
 |---|---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — | no code yet |
+| 2026-12-10 | dev Debug, macOS arm64 (M1 Max), offscreen | 311 ms | — | — | — | — | startup probe median of 5; about 200 ms is Qt font alias population in offscreen mode. Release is measured in C13. |
 
 ## Regressions
 
 A regression above the target is recorded in `docs/PROGRESS.md` with the
 measurement, the suspected cause, and a follow-up task. Do not hide a
 regression by changing the target; change the target only with an ADR.
+
+## Startup probe
+
+`make perf` builds the dev binary and runs `scripts/perf.sh`, which starts
+`huginn-client --startup-probe` five times with `QT_QPA_PLATFORM=offscreen`.
+The app prints `startup_ms=N` on the first event-loop turn after `show()` and
+exits. The number includes process startup through the first shell layout, not
+the native window server frame; the release build is the one compared against
+the 300 ms budget in C13.

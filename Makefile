@@ -82,8 +82,8 @@ voice-check:
 live-test:
 	@echo "live-test: the disposable nest is added in C05"; exit 1
 
-perf:
-	@echo "perf: the baseline is added in C03"; exit 1
+perf: build
+	./scripts/perf.sh "$(BUILD_DIR)/huginn-client"
 
 docs-check:
 	python3 scripts/check_docs.py
