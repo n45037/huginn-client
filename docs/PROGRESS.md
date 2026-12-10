@@ -15,7 +15,7 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers, layers, and clang-format pass.
   - `make test`: 4 of 4 Qt Test targets pass.
-  - `make docs-check`: 15 Markdown files, 64 links, 21 guide sections, protocol
+  - `make docs-check`: 17 Markdown files, 67 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - Contract check against the pinned protocol snapshot passes: `1.0.0-rc.2`,
     99 golden, 94 invalid, 93 schemas covered.
@@ -23,9 +23,15 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
     protocol 1.0.0-rc.2.
   - Offscreen GUI smoke stayed alive for three seconds and created `crash.log`
     with mode 0600 and a 0700 data directory.
+  - `clangd --check=src/ui/main_window.cpp` reports `All checks completed,
+    0 errors` against `build/dev/compile_commands.json`.
 - **CI:** `.github/workflows/ci.yml` has the three-platform `check` job, the
-  `docs` job, and the pinned `contract` job. It has not been observed on the
-  hosted runners yet. The first push is the verification.
+  `docs` job, and the pinned `contract` job. The first hosted runs exposed
+  environment issues, now fixed: aqt 3.3.0 cannot resolve the Qt 6.11+ split
+  repository layout, the protocol RC.2 tag is not on GitHub, MinGW won the
+  Windows compiler pick, the header scan walked the downloaded `vcpkg/` tree,
+  libsodium needs autotools on Linux and macOS, and Windows tests need Qt's
+  `bin` on `PATH`. The run for commit `2696831` is the verification.
 - **Git:** C01 is committed and pushed. The repository is public at
   `n45037/huginn-client`.
 
@@ -59,6 +65,11 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
   data directory is created owner-only on Unix.
 - **Voice boundary:** `VoiceEngine` interface and a null engine that reports
   itself unavailable. CMake rejects `HUGINN_VOICE=ON` until C02.
+- **Tooling:** `make build` exports `build/dev/compile_commands.json`; the
+  committed `.clangd` points clangd at it, and a `clangd --check` of
+  `main_window.cpp` reports zero errors. `make tidy` runs clang-tidy over
+  `src` and `tests` with the committed `.clang-tidy` and reports zero
+  user-code warnings.
 - **Checks:** `scripts/check_headers.py`, `check_layers.py`, and
   `check_docs.py`, with the module boundary enforced and 26 source files
   carrying the AGPL header.
@@ -78,8 +89,9 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
 - **No performance baseline.** `make perf` fails by design until C03.
 - **No packaging.** `make package` fails by design until C13.
 - **Config is read-only.** Saved settings and drafts arrive with the store.
-- **CI is configured but not observed.** The first hosted run may reveal Qt
-  runtime or vcpkg cache issues. Record the result in the next hand-off.
+- **CI is not yet green.** The environment fixes are in place, but the
+  three-platform `check` job still needs one fully green hosted run. Record the
+  result in the next hand-off.
 - **Company name and domain:** `Huginn` / `huginn.dev` are placeholders in
   `main.cpp` and `paths`. Confirm before release so data paths do not move.
 - **Qt module set:** Qt 6.12.1 base includes Qt Svg and a large QML tree that
@@ -92,8 +104,10 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
   The Makefile and presets default to the `~/.huginn/qt` layout.
 - **vcpkg lives in `external/vcpkg`.** It is gitignored. CMake triggers
   `vcpkg install` at configure time; the first configure is slow.
-- **libsodium needs autoconf, automake, and libtool on macOS/Linux.** Install
-  them before the first configure or the port fails.
+- **libsodium needs autoconf, autoconf-archive, automake, and libtool on
+  macOS/Linux.** Install them before the first configure or the port fails:
+  `brew install autoconf autoconf-archive automake libtool` on macOS,
+  `apt install autoconf autoconf-archive automake libtool` on Debian/Ubuntu.
 - **vcpkg baseline is pinned** to
   `ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0` in `vcpkg.json` and CI. Changing it
   is a reviewed change; update the pins in PLAN, architecture, and notices.
@@ -112,8 +126,30 @@ Updated: 2026-12-10 by OpenCode (C01 Foundation)
   C02's ADR and a working engine.
 - **`spec/` is a vendored snapshot.** Never hand-edit it. `make sync-spec`
   expects a built snapshot from `huginn-protocol`.
-- **The CI contract job is pinned to `spec-v1.0.0-rc.2`.** Update the ref with
-  the snapshot in one change.
+- **The contract checker is vendored in `tools/contract`.** The protocol
+  RC.2 tag and its source commit exist only in the local `huginn-protocol`
+  checkout, not on GitHub, so CI cannot check them out. `make spec-check` runs
+  the vendored checker; update it only from the protocol repository and keep
+  the protocol license header.
+- **`aqtinstall` is pinned to an upstream commit.** Release 3.3.0 cannot
+  resolve the Qt 6.11+ split repository layout on Windows; the pinned commit
+  `4c759852b1108cc801d8e24979136b895b5155d4` adds it. Do not replace it with
+  the release until a newer release contains the fix.
+- **CI uses MSVC on Windows.** The bash `configure` step puts MinGW first on
+  `PATH`; the workflow sets up MSVC and passes `-DCMAKE_CXX_COMPILER=cl`.
+  Keep both. The test step also prepends `$QTDIR/bin` to `PATH`; without it a
+  missing Qt DLL opens a modal Windows error dialog and hangs CTest. The test
+  step has a five-minute timeout as a guard.
+- **clangd reads `build/dev/compile_commands.json`.** The Makefile and the
+  `dev` preset export it, and the committed `.clangd` points at it. Rerun
+  `make build` after changing dependencies. clangd diagnostics are a
+  convenience; `make check` is the gate.
+- **Tool directories are skipped by the checks.** `.qt/` and `vcpkg/` are
+  downloaded into the workspace in CI; `check_headers.py` and `check_docs.py`
+  skip them. Do not scan them.
+- **The protocol RC.2 tag is local-only.** Pushing `spec-v1.0.0-rc.2` is a
+  protocol-repository release action; this client pins the snapshot and the
+  vendored checker instead.
 - **The old client is archived.** Do not open sessions in `../client-gpui`.
 
 ### Commands
@@ -142,7 +178,8 @@ export QTDIR="$HOME/.huginn/qt/6.12.1/macos"
 export VCPKG_ROOT="$PWD/external/vcpkg"
 cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_PREFIX_PATH="$QTDIR" \
-  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build/dev
 ctest --test-dir build/dev --output-on-failure
 ./build/dev/huginn-client --version

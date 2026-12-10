@@ -36,9 +36,10 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   Add `scripts/bootstrap.sh` to install Qt 6.12 with aqtinstall into
   `$HUGINN_QT_ROOT` (default `~/.huginn/qt`) and clone vcpkg at a pinned commit
   into `external/vcpkg`. Add the Make targets in `AGENTS.md` and
-  `docs/architecture.md`. Add `.clang-format`, `.clang-tidy`, `.gitignore`,
-  `.gitattributes` (LF), `.editorconfig`, and `scripts/check_headers.py`.
-  Fail the build on compiler warnings.
+  `docs/architecture.md`. Add `.clang-format`, `.clang-tidy`, `.clangd`,
+  `.gitignore`, `.gitattributes` (LF), `.editorconfig`, and
+  `scripts/check_headers.py`. Export `compile_commands.json` from the Makefile
+  and presets. Fail the build on compiler warnings.
 
 - [x] **Task 3 — Runtime plumbing.**
   Add TOML config with `HUGINN_*` environment overrides (`HUGINN_CONFIG`,
@@ -50,9 +51,10 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 - [x] **Task 4 — Tests and CI.**
   Add one Qt Test target registered with CTest. Add CI `check` on macOS,
   Ubuntu, and Windows with `QT_QPA_PLATFORM=offscreen` and `VOICE=0`. Add a
-  `contract` job pinned to `spec-v1.0.0-rc.2` and a `docs` job running
-  `make docs-check` and `make headers-check`. Add `scripts/check_docs.py` for
-  relative links, anchors, the 21 guide sections, and the pinned spec version.
+  `contract` job using the vendored checker in `tools/contract` and a `docs`
+  job running `make docs-check` and `make headers-check`. Add
+  `scripts/check_docs.py` for relative links, anchors, the 21 guide sections,
+  and the pinned spec version.
 
 - [x] **Task 5 — Documents and spec.**
   Confirm `README.md`, `docs/architecture.md`, `docs/security.md`,
@@ -77,17 +79,22 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 ## Verification
 
 - `make check` — green locally on macOS arm64; 4 of 4 tests pass.
-- `make docs-check` — green: 15 files, 64 links, 21 guide sections.
+- `make docs-check` — green: 17 files, 67 links, 21 guide sections.
 - `make headers-check` — green: 26 source files.
 - `python3 scripts/check_layers.py` — green.
 - `clang-format` — green with the repository `.clang-format`.
+- `clangd --check=src/ui/main_window.cpp` — `All checks completed, 0 errors`
+  using `build/dev/compile_commands.json`.
+- `make tidy` — clang-tidy with `.clang-tidy` over 12 source files; zero
+  user-code warnings.
 - `./build/dev/huginn-client --version` — prints client 0.1.0, Qt 6.12.1,
   protocol 1.0.0-rc.2.
 - `./build/dev/huginn-client --help` — prints usage before GUI startup.
 - Offscreen GUI smoke — process stayed alive for three seconds and created the
   crash log in an owner-only data directory.
-- Contract check against the pinned protocol checkout — passed: `1.0.0-rc.2`,
-  99 golden, 94 invalid, 93 schemas covered, manifest verified.
+- Contract check — `make spec-check` runs the vendored checker in
+  `tools/contract` against `spec/`; it passed with `1.0.0-rc.2`, 99 golden,
+  94 invalid, 93 schemas covered, and a verified manifest.
 - CI — configured for macOS, Linux, and Windows; the first hosted run is still
   pending and is recorded in `docs/PROGRESS.md`.
 - `cmake --preset dev` — requires `QTDIR` and `external/vcpkg`; the Makefile

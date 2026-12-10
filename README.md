@@ -60,7 +60,8 @@ make dev          # build and run the app
 make build        # cmake --build
 make test         # ctest
 make ui-test      # offscreen widget and screenshot tests
-make lint         # clang-format check and clang-tidy
+make lint         # clang-format check
+make tidy         # clang-tidy over src and tests
 make check        # lint + test + build; VOICE=0 skips voice
 make voice-check  # build and tests with the voice feature
 make live-test    # disposable nest and flock, then the live suite

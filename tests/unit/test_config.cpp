@@ -56,7 +56,7 @@ private:
 };
 
 QString writeConfig(const QTemporaryDir& directory, const QString& contents) {
-    const QString path = QDir(directory.path()).filePath(QStringLiteral("config.toml"));
+    QString path = QDir(directory.path()).filePath(QStringLiteral("config.toml"));
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         return QString();

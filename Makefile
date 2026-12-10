@@ -37,7 +37,7 @@ CMAKE_FLAGS := -S . -G Ninja \
 	-DCMAKE_BUILD_TYPE=Debug \
 	-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-.PHONY: all configure build dev test ui-test lint check voice-check \
+.PHONY: all configure build dev test ui-test lint tidy check voice-check \
 	live-test perf docs-check headers-check package sync-spec spec-check clean
 
 all: build
@@ -63,6 +63,13 @@ lint:
 		clang-format --dry-run --Werror $$(find src tests -type f \( -name '*.cpp' -o -name '*.h' \)); \
 	else \
 		echo "lint: clang-format is not installed; formatting check skipped"; \
+	fi
+
+tidy: configure
+	@if command -v clang-tidy >/dev/null 2>&1; then \
+		clang-tidy -p "$(BUILD_DIR)" --quiet $$(find src tests -type f -name '*.cpp'); \
+	else \
+		echo "tidy: clang-tidy is not installed; static analysis skipped"; \
 	fi
 
 check: lint test build

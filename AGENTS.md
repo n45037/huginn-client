@@ -102,6 +102,7 @@ make build        # cmake --build
 make test         # ctest
 make ui-test      # offscreen widget and screenshot tests
 make lint         # clang-format check
+make tidy         # clang-tidy over src and tests (uses the compile database)
 make check        # lint + test + build; VOICE=0 skips the voice engine
 make voice-check  # build and tests with the voice feature
 make live-test    # disposable nest and flock, then the live suite
