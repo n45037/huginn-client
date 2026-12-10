@@ -1,0 +1,29 @@
+# Build trees
+/build/
+/build-*/
+/out/
+CMakeUserPresets.json
+compile_commands.json
+
+# Local dependencies and caches
+/external/
+/vcpkg_installed/
+/.cache/
+
+# Local release packages
+/dist/
+
+# Local configuration, secrets, and runtime data
+.env
+.env.*
+config.local.toml
+*.local.toml
+*.vault
+crash.log
+
+# Editor and OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.user

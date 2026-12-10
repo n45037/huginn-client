@@ -1,0 +1,41 @@
+# Architecture decisions
+
+Status: bootstrap. No ADR is written yet. Each chunk writes the ADRs assigned
+below before or with the code it governs.
+
+New ADRs start at 0001 in this repository. The retired GPUI client's ADRs are
+history and are not copied; they are reachable in the archived
+`huginn-client-gpui` repository.
+
+| ADR | Title | Written in | Status |
+|---|---|---|---|
+| 0001 | Qt 6 Widgets as the UI toolkit, with LGPL compliance | C01 | not started |
+| 0002 | Voice media stack (libwebrtc or libdatachannel) | C02 | not started |
+| 0003 | CMake, vcpkg manifest, and pinned Qt | C01 | not started |
+| 0004 | Threads and the session controller | C06 | not started |
+| 0005 | Cache schema and outbox | C07 | not started |
+| 0006 | Keychain with an encrypted-file fallback | C04 | not started |
+| 0007 | Chat rendering with item delegates and rich text documents | C09 | not started |
+| 0008 | Unsigned builds and manual updates | C13 | not started |
+| 0009 | Taking over `CLIENT_GUIDE.md` | C14 | not started |
+
+## Format
+
+Each ADR uses:
+
+```text
+# ADR NNNN — Title
+
+- Status: Proposed | Accepted | Superseded
+- Date: YYYY-MM-DD
+- Decision owners: Huginn client maintainers
+
+## Context
+## Decision
+## Consequences
+## Alternatives considered
+## References
+```
+
+Never rewrite an accepted ADR to hide a reversal. Add a new ADR and mark the old
+one superseded.

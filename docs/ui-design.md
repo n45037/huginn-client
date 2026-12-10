@@ -1,0 +1,171 @@
+# UI design
+
+Status: bootstrap. This is the specification C03 implements and C13 polishes.
+It follows TeamSpeak 3's layout, not Discord's.
+
+## Window
+
+- Default size 1024 × 700 logical pixels.
+- Minimum 760 × 500.
+- Title: `Huginn — <nest name>`, or `Huginn` when disconnected.
+- The splitter between the left and right panes can be dragged. The layout is
+  otherwise fixed; there are no floating docks in the first release.
+
+```text
++--------------------------------------------------------------------------+
+| Huginn  Connection  Nest  Tools  Help                                     |
++--------------------------------------------------------------------------+
+| [Connect] [Bookmarks] | [Nest name v] | [Mute mic] [Deafen] | [Settings]   |
++----------------------+---------------------------------------------------+
+| Nest name            | Server | Channel | # general | # off-topic |       |
+|   Room               +---------------------------------------------------+
+|     # channel        | [12:04] Ada: message text continues here and      |
+|       topic text     |         wraps under the text, not the name        |
+|     > voice channel  | [12:05] Ben: another message                      |
+|         Ada  (mic)   |                                                   |
+|         Ben  (muted) |                                                   |
+|                      |                                                   |
+|   Another room       +---------------------------------------------------+
+|     # channel   (3)  | Ada is typing...                                  |
++----------------------+---------------------------------------------------+
+| Voice: Lounge (2)    | Type a message...                       [Send]    |
+| [mic] [headphones]   |                                                   |
++----------------------+---------------------------------------------------+
+| * Connected  Ada on Nest name        12 online   43 ms   Huginn 0.1.0    |
++--------------------------------------------------------------------------+
+```
+
+When no nest is connected, the tree shows only the Connect prompt, the right
+pane shows a welcome page, and the composer and voice controls are disabled.
+
+## Regions
+
+| Region | Behavior |
+|---|---|
+| Menu bar | Huginn (About, Settings, Quit), Connection (Connect, Disconnect, Bookmarks), Nest (saved nests), Tools (Identity, Audio settings, Open data folder), Help (Shortcuts, Report an issue). On macOS the first menu is the application menu. |
+| Toolbar | Large icons with labels below: Connect, Bookmarks, the current nest, microphone mute, deafen, Settings. Disabled controls explain why in a tooltip. |
+| Channel tree | Rooms in bold with an expander. Text channels with a `#` icon, voice channels with a speaker icon, unknown types with a generic icon. The topic is a second gray line, elided. Voice participants are nested rows under their channel. Unread counts sit at the right of text channels and turn bold on a mention. The selected row has a blue highlight. A single click on a voice channel joins it. |
+| Tabs | A Server tab, a Channel tab, then one tab per open text channel. Tabs are closable except the first two. An inactive tab with new messages shows a bold title and a count. |
+| Voice strip | Below the tree. Shows the connected voice channel and participant count, with microphone, headphone, transmission mode, and leave controls. |
+| Composer | Bottom right. An editor that grows to eight lines, a typing line above it, and a Send button. |
+| Status bar | Connection lamp and text on the left, the user and nest in the middle, online count, last-request round-trip time, and versions on the right. |
+
+## Theme tokens
+
+| Token | Light | Dark |
+|---|---|---|
+| Window background | `#f0f0f0` | `#2b2b2b` |
+| Panel background | `#ffffff` | `#323232` |
+| Primary text | `#1a1a1a` | `#dcdcdc` |
+| Secondary text (topics, timestamps) | `#6b6b6b` | `#9a9a9a` |
+| Selection background | `#3c7fb1` | `#2f5d8a` |
+| Selection text | `#ffffff` | `#ffffff` |
+| Accent | `#2f6fa7` | `#4a90d9` |
+| Link | `#0563c1` | `#7ab4f0` |
+| Border | `#c8c8c8` | `#4a4a4a` |
+| Mention highlight | `#faeaa6` | `#5a4a12` |
+| Speaking indicator | `#3fa34d` | `#4fc25e` |
+| Error | `#b3261e` | `#f28b82` |
+
+Typography:
+
+- System user-interface font.
+- 13 px on macOS, 9 pt on Windows, 10 pt on Linux.
+- Tree rows are 24 px high for one line, 38 px with a topic.
+- Chat lines are 18 px high.
+- Timestamps use a tabular width.
+
+Both themes must pass a 4.5:1 contrast ratio for body text. The palette roles
+are published through `QPalette` so stock widgets paint consistently.
+
+## Chat line style
+
+Each message is one row:
+
+```text
+[12:04] Ada: message text continues here and
+              wraps under the text, not the name
+```
+
+- The timestamp is gray with a fixed width.
+- The author name is colored by the highest-position role that has a color.
+- The text follows the name and wraps to the text column.
+- A date separator appears when the day changes.
+- A colored line marks the first unread message.
+- An edited message ends with a gray `(edited)`.
+- A pending message is dimmed and shows `sending…`.
+- A failed message shows `not sent` in the error color and a Retry action.
+- Attachments and embeds from other clients appear as a read-only chip with
+  name and size, or `GIF` for a GIF embed.
+- Hovering a row reveals Copy, Edit, and Delete where allowed.
+
+## Tree rows
+
+- One line for a text channel; two lines when a topic exists.
+- Type icon at the left, name, then the badge at the right.
+- Voice participants are indented under the voice channel with a microphone
+  icon; a line through the icon means muted, headphones mean deafened.
+- A speaking participant has a green ring around the avatar or icon.
+- A single click selects; a double click opens a channel; a single click on a
+  voice channel joins it.
+- A context menu offers Copy name, Mark as read, and Show info.
+
+## States
+
+Every major surface has explicit empty, loading, error, and disconnected
+states. Required messages:
+
+| State | Message |
+|---|---|
+| No nests yet | `Connect to a nest to get started.` |
+| Connecting | `Connecting to <host>…` |
+| Reconnecting | `Connection lost. Reconnecting in Ns…` |
+| Offline | `Offline. Messages will be sent when the connection returns.` |
+| Incompatible | `This nest and this client share no supported version.` |
+| Voice disabled | `Voice is disabled on this nest.` |
+| Voice full | `This voice channel is full.` |
+| Voice permission | `You do not have permission to join this channel.` |
+| Registration closed | `This nest requires an invite.` |
+| Invalid invite | `This invite is invalid, expired, or already used.` |
+| Unreachable | `The nest could not be reached. Check the address and TLS.` |
+
+## Shortcuts
+
+| Action | Windows and Linux | macOS |
+|---|---|---|
+| Connect | Ctrl+O | Cmd+O |
+| Disconnect | Ctrl+D | Cmd+D |
+| Settings | Ctrl+, | Cmd+, |
+| Toggle microphone mute | Ctrl+Shift+M | Cmd+Shift+M |
+| Toggle deafen | Ctrl+Shift+D | Cmd+Shift+D |
+| Next and previous chat tab | Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab |
+| Focus the composer | Ctrl+T | Cmd+T |
+| Leave voice | Ctrl+Shift+L | Cmd+Shift+L |
+
+The set is confirmed in C03 and listed in the Settings hotkeys page. Push-to-
+talk uses an in-application hotkey in the first release; a system-wide hotkey
+needs a platform-specific decision and is out of scope.
+
+## Accessibility
+
+- Every control has an accessible name and a keyboard path.
+- Tab order follows visual order.
+- Focus rings are visible in both themes.
+- The tree and the chat timeline are fully usable from the keyboard.
+- Status changes are announced through the accessible status mechanism where
+  the platform supports it.
+
+## Screenshot baselines
+
+C03 captures these states in both themes:
+
+1. Empty welcome, disconnected.
+2. Main window connected, one chat tab, member rows.
+3. Main window with unread badges and a mention.
+4. Voice channel selected with two participants.
+5. Connect dialog with directory results.
+6. Settings, audio page.
+7. Composer focused with a draft.
+8. Error banner while reconnecting.
+
+Each baseline is stored per platform under `tests/widgets/baselines/`.
