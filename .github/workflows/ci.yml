@@ -26,7 +26,7 @@ jobs:
             qt_dir: macos
             cc: clang
             cxx: clang++
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             qt_host: linux
             qt_arch: linux_gcc_64
             qt_dir: gcc_64
