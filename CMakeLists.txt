@@ -102,6 +102,8 @@ target_link_libraries(huginn-app-support
 add_library(huginn-ui STATIC
     src/ui/main_window.cpp
     src/ui/main_window.h
+    src/ui/theme.cpp
+    src/ui/theme.h
 )
 
 target_link_libraries(huginn-ui PUBLIC Qt6::Widgets Qt6::Svg PRIVATE huginn-warnings)
@@ -127,4 +129,14 @@ if(HUGINN_BUILD_TESTS)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         )
     endforeach()
+
+    add_executable(test_main_window tests/widgets/test_main_window.cpp)
+    target_link_libraries(test_main_window PRIVATE huginn-ui Qt6::Test huginn-warnings)
+    target_compile_definitions(test_main_window PRIVATE
+        HUGINN_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/widgets"
+    )
+    add_test(NAME test_main_window COMMAND test_main_window)
+    set_tests_properties(test_main_window PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
 endif()

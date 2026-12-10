@@ -16,8 +16,19 @@
 
 #pragma once
 
+#include "model/shell_state.h"
+
 #include <QMainWindow>
 #include <QString>
+
+class QLabel;
+class QPlainTextEdit;
+class QPushButton;
+class QTabWidget;
+class QTextBrowser;
+class QToolBar;
+class QToolButton;
+class QTreeWidget;
 
 class MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -25,8 +36,54 @@ class MainWindow final : public QMainWindow {
 public:
     explicit MainWindow(QString aboutText, QWidget* parent = nullptr);
 
+    /// Renders a plain value snapshot. The session controller will call this
+    /// with real data from C06 onward; tests call it with fixtures.
+    void setShellState(const huginn::model::ShellState& state);
+
+signals:
+    void connectRequested();
+    void settingsRequested();
+
 private:
+    void buildMenus();
+    void buildToolbar();
+    QWidget* buildLeftPane();
+    QWidget* buildRightPane();
+    QWidget* buildServerTab();
+    QWidget* buildChannelTab();
+    QWidget* buildVoiceStrip();
+    void buildStatusBar();
+
+    void renderTree(const huginn::model::ShellState& state);
+    void renderMessages(const huginn::model::ShellState& state);
+    void renderStatus(const huginn::model::ShellState& state);
+    void renderVoiceStrip(const huginn::model::ShellState& state);
+
     void showAbout();
+    void showShortcuts();
 
     QString aboutText_;
+
+    QTreeWidget* channelTree_ = nullptr;
+    QLabel* connectionPrompt_ = nullptr;
+    QTabWidget* tabs_ = nullptr;
+    QWidget* serverTab_ = nullptr;
+    QWidget* channelTab_ = nullptr;
+    QLabel* welcomeTitle_ = nullptr;
+    QLabel* welcomeText_ = nullptr;
+    QTextBrowser* chatView_ = nullptr;
+    QLabel* typingLine_ = nullptr;
+    QPlainTextEdit* composer_ = nullptr;
+    QPushButton* sendButton_ = nullptr;
+    QLabel* voiceLabel_ = nullptr;
+    QToolButton* micButton_ = nullptr;
+    QToolButton* deafenButton_ = nullptr;
+    QToolButton* leaveVoiceButton_ = nullptr;
+    QLabel* connectionLamp_ = nullptr;
+    QLabel* connectionStateLabel_ = nullptr;
+    QLabel* userLabel_ = nullptr;
+    QLabel* onlineLabel_ = nullptr;
+    QLabel* latencyLabel_ = nullptr;
+    QLabel* versionLabel_ = nullptr;
+    QLabel* nestBadge_ = nullptr;
 };

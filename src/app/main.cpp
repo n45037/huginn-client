@@ -21,10 +21,13 @@
 #include "core/build_info.h"
 #include "core/voice/voice_engine.h"
 #include "ui/main_window.h"
+#include "ui/theme.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QMessageBox>
 #include <QStringList>
+#include <QTimer>
 #include <QtGlobal>
 
 #include <cstdio>
@@ -52,6 +55,10 @@ void printHelp(const char* program) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    QElapsedTimer startupTimer;
+    startupTimer.start();
+
+    bool startupProbe = false;
     for (int index = 1; index < argc; ++index) {
         const char* argument = argv[index];
         if (argument == nullptr) {
@@ -65,6 +72,10 @@ int main(int argc, char* argv[]) {
         if (value == QStringLiteral("--help") || value == QStringLiteral("-h")) {
             printHelp(argv[0] != nullptr ? argv[0] : "huginn-client");
             return 0;
+        }
+        if (value == QStringLiteral("--startup-probe")) {
+            startupProbe = true;
+            continue;
         }
         if (value.startsWith(QLatin1Char('-'))) {
             std::fprintf(stderr, "huginn-client: unknown option '%s'\nUse --help.\n", argument);
@@ -97,6 +108,8 @@ int main(int argc, char* argv[]) {
         qWarning("crash handler could not open the crash log");
     }
 
+    huginn::ui::applyTheme(application, huginn::ui::themeModeFromString(config.theme));
+
     const auto voice = huginn::voice::create_voice_engine();
     qInfo().noquote() << huginn::build_info::summary();
     qInfo().noquote() << "voice backend:" << voice->backendName()
@@ -109,6 +122,14 @@ int main(int argc, char* argv[]) {
 
     MainWindow window(aboutText);
     window.show();
+
+    if (startupProbe) {
+        QTimer::singleShot(0, &application, [&application, &startupTimer] {
+            std::printf("startup_ms=%lld\n", static_cast<long long>(startupTimer.elapsed()));
+            std::fflush(stdout);
+            application.quit();
+        });
+    }
 
     const int result = application.exec();
     huginn::logging::shutdown();
