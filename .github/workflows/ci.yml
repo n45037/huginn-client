@@ -221,7 +221,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: voice-spike-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          key: voice-spike-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'ports/**') }}
 
       - name: Set up MSVC
         if: runner.os == 'Windows'
