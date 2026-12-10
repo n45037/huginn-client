@@ -147,6 +147,16 @@ struct FakeNest {
             response.body = tokenPair();
             return response;
         });
+        server.route("POST", "/api/v1/auth/refresh", [](const FakeHttpServer::Request&) {
+            FakeHttpServer::Response response;
+            response.body = tokenPair();
+            return response;
+        });
+        server.route("POST", "/api/v1/auth/logout", [](const FakeHttpServer::Request&) {
+            FakeHttpServer::Response response;
+            response.body = "{}";
+            return response;
+        });
         server.route("POST", "/api/v1/auth/register",
                      [this](const FakeHttpServer::Request& request) {
                          FakeHttpServer::Response response;
@@ -180,6 +190,7 @@ private slots:
     void verifiesExistingIdentity();
     void reportsRegistrationClosed();
     void connectServiceFlow();
+    void refreshesAndClearsTokens();
 };
 
 void AuthTest::canonicalBytes() {
@@ -319,6 +330,60 @@ void AuthTest::connectServiceFlow() {
     QCOMPARE(result.nestName, QStringLiteral("Test Nest"));
     QCOMPARE(result.displayName, QStringLiteral("Ada"));
     QVERIFY(store.contains(huginn::api::NestAuth::secretNameFor(nestServer.url())));
+}
+
+void AuthTest::refreshesAndClearsTokens() {
+    QString error;
+    auto identity = huginn::identity::Identity::generate(&error);
+    QVERIFY(identity.has_value());
+    FakeHttpServer server;
+    QVERIFY(server.ready());
+    FakeNest nest;
+    nest.publicKey = identity->publicKey();
+    nest.registered = true;
+    nest.install(server, server.url());
+
+    huginn::api::HttpClient client;
+    huginn::api::DiscoveryResult discovery;
+    bool discoveryDone = false;
+    huginn::api::fetchDiscovery(client, server.url(), [&](huginn::api::DiscoveryResult value) {
+        discovery = std::move(value);
+        discoveryDone = true;
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(discoveryDone, 5000);
+    QVERIFY(discovery.discovery.has_value());
+
+    MemoryStore store;
+    huginn::api::NestAuth auth(client, *identity, store);
+    huginn::api::AuthResult authenticated;
+    bool authDone = false;
+    auth.authenticate(*discovery.discovery, {}, {}, {}, [&](auto value) {
+        authenticated = std::move(value);
+        authDone = true;
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(authDone, 5000);
+    QVERIFY(authenticated.tokens.has_value());
+
+    huginn::api::AuthResult refreshed;
+    bool refreshDone = false;
+    auth.refresh(discovery.discovery->apiBaseUrl, server.url(), authenticated.tokens->refreshToken,
+                 [&](auto value) {
+                     refreshed = std::move(value);
+                     refreshDone = true;
+                 });
+    QTRY_VERIFY_WITH_TIMEOUT(refreshDone, 5000);
+    QVERIFY2(refreshed.tokens.has_value(), qPrintable(refreshed.error.message));
+    QVERIFY(store.contains(huginn::api::NestAuth::secretNameFor(server.url())));
+
+    huginn::api::ApiError logoutError;
+    bool logoutDone = false;
+    auth.logout(discovery.discovery->apiBaseUrl, *refreshed.tokens, [&](auto error) {
+        logoutError = error;
+        logoutDone = true;
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(logoutDone, 5000);
+    QVERIFY2(!logoutError.isError(), qPrintable(logoutError.message));
+    QVERIFY(!store.contains(huginn::api::NestAuth::secretNameFor(server.url())));
 }
 
 QTEST_GUILESS_MAIN(AuthTest)

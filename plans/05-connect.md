@@ -92,8 +92,8 @@ Do not start C06. Update `docs/PROGRESS.md` with a complete hand-off and stop.
 - `test_discovery` — valid document, same-origin API and gateway enforcement,
   unsupported REST version, malformed document, and URL policy.
 - `test_auth` — canonical auth bytes, challenge → sign → verify, registration
-  after `not_registered`, registration closed, token persistence and reload,
-  and the full `ConnectService` flow.
+  after `not_registered`, registration closed, refresh, logout, token
+  persistence and reload, and the full `ConnectService` flow.
 - `test_flock` — listed and unreachable results, delisted filtering, cross-origin
   rejection, and an unreachable flock.
 - `test_connect_dialog` — empty address, success, failure text, and directory
