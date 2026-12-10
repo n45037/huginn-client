@@ -57,6 +57,7 @@ jobs:
             automake \
             libtool \
             ninja-build \
+            libsecret-1-dev \
             libgl1-mesa-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-0 \
@@ -190,6 +191,7 @@ jobs:
             libltdl-dev \
             ninja-build \
             nasm \
+            libsecret-1-dev \
             libasound2-dev \
             libpulse-dev \
             libgl1-mesa-dev \

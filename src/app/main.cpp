@@ -19,18 +19,26 @@
 #include "app/logging.h"
 #include "app/paths.h"
 #include "core/build_info.h"
+#include "core/identity/identity_manager.h"
+#include "core/identity/secure_store.h"
 #include "core/voice/voice_engine.h"
+#include "ui/dialogs/identity_dialog.h"
+#include "ui/dialogs/onboarding_dialog.h"
 #include "ui/main_window.h"
 #include "ui/theme.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QStringList>
 #include <QTimer>
 #include <QtGlobal>
 
 #include <cstdio>
+#include <memory>
+#include <optional>
 
 namespace {
 
@@ -110,6 +118,50 @@ int main(int argc, char* argv[]) {
 
     huginn::ui::applyTheme(application, huginn::ui::themeModeFromString(config.theme));
 
+    const auto passphraseProvider = [](bool creating) -> std::optional<QString> {
+        bool accepted = false;
+        const QString passphrase = QInputDialog::getText(
+            nullptr,
+            creating ? QObject::tr("Choose identity passphrase") : QObject::tr("Unlock identity"),
+            QObject::tr("Passphrase:"), QLineEdit::Password, QString(), &accepted);
+        if (!accepted || passphrase.isEmpty()) {
+            return std::nullopt;
+        }
+        return passphrase;
+    };
+
+    QString storeError;
+    std::unique_ptr<huginn::identity::SecureStore> store;
+    if (config.keyStore == QStringLiteral("file")) {
+        store = huginn::identity::createVaultStore(
+            config.dataDir + QStringLiteral("/identity.vault"), passphraseProvider, &storeError);
+    } else {
+        store = huginn::identity::createKeychainStore(&storeError);
+        if (!store) {
+            qWarning("keychain unavailable: %s; using the encrypted vault", qPrintable(storeError));
+            store = huginn::identity::createVaultStore(config.dataDir +
+                                                           QStringLiteral("/identity.vault"),
+                                                       passphraseProvider, &storeError);
+        }
+    }
+    if (!store) {
+        QMessageBox::critical(nullptr, QObject::tr("Huginn Client"), storeError);
+        return 1;
+    }
+
+    QString identityError;
+    const auto identityManager =
+        huginn::identity::IdentityManager::load(std::move(store), &identityError);
+    if (!identityError.isEmpty()) {
+        qWarning("identity store: %s", qPrintable(identityError));
+    }
+    if (!identityManager->hasIdentity()) {
+        huginn::ui::OnboardingDialog onboarding(*identityManager);
+        if (onboarding.exec() != QDialog::Accepted) {
+            return 0;
+        }
+    }
+
     const auto voice = huginn::voice::create_voice_engine();
     qInfo().noquote() << huginn::build_info::summary();
     qInfo().noquote() << "voice backend:" << voice->backendName()
@@ -121,6 +173,10 @@ int main(int argc, char* argv[]) {
                  huginn::build_info::specVersion());
 
     MainWindow window(aboutText);
+    QObject::connect(&window, &MainWindow::identityRequested, &window, [&window, &identityManager] {
+        huginn::ui::IdentityDialog dialog(*identityManager, &window);
+        dialog.exec();
+    });
     window.show();
 
     if (startupProbe) {

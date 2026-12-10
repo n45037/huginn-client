@@ -179,7 +179,8 @@ void MainWindow::buildMenus() {
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
     auto* identityAction = toolsMenu->addAction(tr("&Identity"));
-    identityAction->setEnabled(false);
+    identityAction->setToolTip(tr("Show the public identity key"));
+    connect(identityAction, &QAction::triggered, this, &MainWindow::identityRequested);
     auto* audioAction = toolsMenu->addAction(tr("&Audio settings"));
     audioAction->setEnabled(false);
     auto* dataAction = toolsMenu->addAction(tr("Open data &folder"));

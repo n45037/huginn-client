@@ -42,6 +42,7 @@ public:
 
 signals:
     void connectRequested();
+    void identityRequested();
     void settingsRequested();
 
 private:
