@@ -71,7 +71,7 @@ jobs:
       - name: Install Qt 6.12.1
         shell: bash
         run: |
-          aqt install-qt "${{ matrix.qt_host }}" desktop 6.12.1 "${{ matrix.qt_arch }}" \
+          python -m aqt install-qt "${{ matrix.qt_host }}" desktop 6.12.1 "${{ matrix.qt_arch }}" \
             --outputdir "${{ github.workspace }}/.qt" \
             --modules qtwebsockets
 
