@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C10 complete; C11 next
+Status: C01–C11 complete; C12 next
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -349,7 +349,7 @@ map.
 | C08 Channel tree and community state | complete | `plans/08-tree.md` |
 | C09 Chat view and composer | complete | `plans/09-chat.md` |
 | C10 Voice engine | complete | `plans/10-voice-engine.md` |
-| C11 Voice user experience | not started | `plans/11-voice-ux.md` |
+| C11 Voice user experience | complete | `plans/11-voice-ux.md` |
 | C12 Settings, notifications, bookmarks | not started | `plans/12-settings.md` |
 | C13 Performance, polish, packaging | not started | `plans/13-release.md` |
 | C14 Client guide and release readiness | not started | `plans/14-guide.md` |
@@ -439,9 +439,12 @@ New ADRs live in `docs/adr/`:
   the session-thread move. ADR 0007 is accepted.
 - C10 is complete: voice REST join/leave, `VOICE_SIGNAL` transport, the polite
   libwebrtc media peer with Opus policy, audio controls and device selection,
-  the voice roster, and the session-thread teardown are in place. C11 owns the
-  voice UI.
-- `make check` and `make voice-check` are green locally on macOS arm64 with 20
+  the voice roster, and the session-thread teardown are in place.
+- C11 is complete: voice participants and speaking rows in the tree, the voice
+  strip and toolbar controls, push-to-talk, the audio dialog with device and
+  microphone-test controls, per-channel rosters, and the voice screenshot.
+  C12 owns the full settings page and notifications.
+- `make check` and `make voice-check` are green locally on macOS arm64 with 21
   tests each.
 
 

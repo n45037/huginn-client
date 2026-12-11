@@ -132,6 +132,7 @@ private slots:
     void updatesSelfVoiceState();
     void appliesVoiceStateAndSpeaking();
     void listenOnlyMembersDoNotPublish();
+    void loadsAndSavesVoicePreferences();
     void fatalVoiceErrorLeaves();
 };
 
@@ -423,13 +424,34 @@ void SessionTest::appliesVoiceStateAndSpeaking() {
 
     gateway.send(
         fakegateway::dispatchMessage(4, QStringLiteral("voice.state"),
-                                     voiceState(QStringLiteral("usr_b"), QString(), QString())));
+                                     voiceState(QStringLiteral("usr_c"), QStringLiteral("chn_b"),
+                                                QStringLiteral("voice-session-0003"))));
     QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 5, 5000);
+    QCOMPARE(roster.constLast().at(0).toString(), QStringLiteral("chn_b"));
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(1));
+    QCOMPARE(current.size(), 1);
+    QCOMPARE(current.constFirst().userId, QStringLiteral("usr_c"));
+
+    gateway.send(fakegateway::dispatchMessage(
+        5, QStringLiteral("voice.speaking"),
+        QJsonObject{{QStringLiteral("channel_id"), QStringLiteral("chn_b")},
+                    {QStringLiteral("user_id"), QStringLiteral("usr_c")},
+                    {QStringLiteral("speaking"), true}}));
+    QTRY_COMPARE_WITH_TIMEOUT(speaking.size(), 2, 5000);
+    QCOMPARE(roster.constLast().at(0).toString(), QStringLiteral("chn_b"));
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(1));
+    QVERIFY(current.constFirst().speaking);
+
+    gateway.send(
+        fakegateway::dispatchMessage(6, QStringLiteral("voice.state"),
+                                     voiceState(QStringLiteral("usr_b"), QString(), QString())));
+    QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 7, 5000);
+    QCOMPARE(roster.constLast().at(0).toString(), QStringLiteral("chn_a"));
     current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(1));
     QCOMPARE(current.size(), 1);
 
     gateway.send(fakegateway::dispatchMessage(
-        5, QStringLiteral("voice.state"),
+        7, QStringLiteral("voice.state"),
         voiceState(QString::fromLatin1(fakegateway::kUserId), QString(), QString())));
     QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
     session.stop();
@@ -494,6 +516,43 @@ void SessionTest::listenOnlyMembersDoNotPublish() {
 #else
     QSKIP("listen-only publishing needs the voice engine");
 #endif
+}
+
+void SessionTest::loadsAndSavesVoicePreferences() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    {
+        huginn::store::Database database;
+        QString error;
+        QVERIFY2(database.open(dir.path() + QStringLiteral("/cache.sqlite"), &error),
+                 qPrintable(error));
+        QVERIFY2(database.setSetting(QStringLiteral("voice.transmission_mode"),
+                                     QStringLiteral("push_to_talk"), &error),
+                 qPrintable(error));
+    }
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy preferences(&session, &huginn::session::SessionController::voicePreferencesLoaded);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(preferences.size(), 1, 5000);
+    QCOMPARE(preferences.at(0).at(0).value<huginn::model::TransmissionMode>(),
+             huginn::model::TransmissionMode::PushToTalk);
+
+    session.setTransmissionMode(huginn::model::TransmissionMode::VoiceActivity);
+    session.stop();
+
+    huginn::store::Database database;
+    QString error;
+    QVERIFY2(database.open(dir.path() + QStringLiteral("/cache.sqlite"), &error),
+             qPrintable(error));
+    QCOMPARE(database.setting(QStringLiteral("voice.transmission_mode")),
+             QStringLiteral("voice_activity"));
 }
 
 void SessionTest::fatalVoiceErrorLeaves() {

@@ -46,7 +46,7 @@ pane shows a welcome page, and the composer and voice controls are disabled.
 | Toolbar | Large icons with labels below: Connect, Bookmarks, the current nest, microphone mute, deafen, Settings. Disabled controls explain why in a tooltip. |
 | Channel tree | Rooms in bold with an expander. Text channels with a `#` icon, voice channels with a speaker icon, unknown types with a generic icon. The topic is a second gray line, elided. Voice participants are nested rows under their channel. Unread counts sit at the right of text channels and turn bold on a mention. The selected row has a blue highlight. A single click on a voice channel joins it. |
 | Tabs | A Server tab, a Channel tab, then one tab per open text channel. Tabs are closable except the first two. An inactive tab with new messages shows a bold title and a count. |
-| Voice strip | Below the tree. Shows the connected voice channel and participant count, with microphone, headphone, transmission mode, and leave controls. |
+| Voice strip | Below the tree. Shows the connected voice channel and participant count, with microphone mute, deafen, a push-to-talk button in that mode, a local level meter, and leave. |
 | Composer | Bottom right. An editor that grows to eight lines, a typing line above it, and a Send button. |
 | Status bar | Connection lamp and text on the left, the user and nest in the middle, online count, last-request round-trip time, and versions on the right. |
 
@@ -103,11 +103,16 @@ Each message is one row:
 
 - One line for a text channel; two lines when a topic exists.
 - Type icon at the left, name, then the badge at the right.
-- Voice participants are indented under the voice channel with a microphone
-  icon; a line through the icon means muted, headphones mean deafened.
-- A speaking participant has a green ring around the avatar or icon.
-- A single click selects; a double click opens a channel; a single click on a
-  voice channel joins it.
+- Voice participants are 22 px nested rows under the voice channel. A small
+  dot is green while the member speaks, gray when muted or deafened, and faint
+  otherwise. `muted` and `deaf` badges appear at the right; server mute and
+  deafen use the same badges as self mute and deafen.
+- A speaking participant's name is bold and green.
+- A single click selects a row; a double click or Enter opens a channel. A
+  single click on a voice channel joins it. Clicking the active voice channel
+  again is idempotent.
+- Voice mute and deafen are mirrored in the toolbar, the strip, and the
+  Connection menu. Push-to-talk is held with Ctrl/Cmd+Space or the Talk button.
 - A context menu offers Copy name, Mark as read, and Show info.
 
 ## States
@@ -141,6 +146,7 @@ states. Required messages:
 | Next and previous chat tab | Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Focus the composer | Ctrl+T | Cmd+T |
 | Leave voice | Ctrl+Shift+L | Cmd+Shift+L |
+| Push to talk (hold) | Ctrl+Space | Cmd+Space |
 
 The set is confirmed in C03 and listed in the Settings hotkeys page. Push-to-
 talk uses an in-application hotkey in the first release; a system-wide hotkey
@@ -162,7 +168,7 @@ C03 captures these states in both themes:
 1. Empty welcome, disconnected.
 2. Main window connected, one chat tab, member rows.
 3. Main window with unread badges and a mention.
-4. Voice channel selected with two participants.
+4. Voice channel selected with two participants and a speaking row.
 5. Connect dialog with directory results.
 6. Settings, audio page.
 7. Composer focused with a draft.
@@ -170,7 +176,7 @@ C03 captures these states in both themes:
 
 Each baseline is stored per platform under `tests/widgets/baselines/`.
 C03 commits the macOS baselines for the disconnected, connected (dark and
-light), and reconnecting states. Run the widget test with
+light), and reconnecting states; C11 adds the voice-connected state. Run the widget test with
 `HUGINN_UPDATE_BASELINES=1` on Linux and Windows to add those baselines; a
 missing platform baseline skips with an actionable message, and CI uploads
 mismatched screenshots as artifacts.

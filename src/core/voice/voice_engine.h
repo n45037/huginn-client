@@ -18,10 +18,11 @@
 
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QMetaType>
 #include <QString>
 #include <QStringList>
 #include <QVector>
+
+#include "model/voice_state.h"
 
 #include <functional>
 
@@ -29,17 +30,8 @@
 
 namespace huginn::voice {
 
-enum class TransmissionMode {
-    Continuous,
-    VoiceActivity,
-    PushToTalk,
-};
-
-struct VoiceDevice {
-    int index = -1;
-    QString name;
-    QString guid;
-};
+using huginn::model::TransmissionMode;
+using huginn::model::VoiceDevice;
 
 struct VoicePeerConfig {
     bool polite = true;
@@ -118,6 +110,3 @@ public:
 [[nodiscard]] std::unique_ptr<VoiceEngine> create_voice_engine();
 
 } // namespace huginn::voice
-
-Q_DECLARE_METATYPE(huginn::voice::VoiceDevice)
-Q_DECLARE_METATYPE(huginn::voice::TransmissionMode)

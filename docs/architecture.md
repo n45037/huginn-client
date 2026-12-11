@@ -178,6 +178,14 @@ the polite WebRTC endpoint: glare rolls back the local offer, answers the
 server, and reoffers. A gateway disconnect, a move, a fatal signal, or an
 explicit leave tears the peer down. Sessions are never resumed.
 
+The session controller keeps a roster per channel, applies `voice.state` and
+`voice.speaking` to it, and persists the transmission mode and device GUIDs in
+the local settings table. `src/model/voice_state.h` carries the UI-facing
+roster, device, and transmission-mode types, so `src/ui` never includes a core
+voice header. The window receives rosters and self state through queued
+signals and emits join, leave, mute, deafen, push-to-talk, device, mode, and
+microphone-test intents back to the app. Widgets never touch the engine.
+
 ## UI structure
 
 `src/ui` owns:
@@ -187,7 +195,8 @@ explicit leave tears the peer down. Sessions are never resumed.
 - `tree` — channel tree model and delegate.
 - `chat` — timeline view, message delegate, composer.
 - `tabs` — server, channel, and chat tabs.
-- `voice` — voice strip and participant rows.
+- `voice` — the strip and participant rows in `mainwindow`/`tree`, plus
+  `dialogs/voice_audio_dialog`.
 - `dialogs` — connect, settings, identity, about.
 - Components are presentational. They receive data and callbacks from
   `model` and never fetch, persist, or decode protocol payloads.

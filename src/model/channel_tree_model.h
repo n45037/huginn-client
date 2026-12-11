@@ -60,6 +60,7 @@ public:
 
     void setCommunity(const CommunityState& community);
     void setVoiceRoster(const QString& channelId, const VoiceRoster& roster);
+    void clearVoiceRosters();
     [[nodiscard]] QModelIndex indexForChannel(const QString& channelId) const;
 
     [[nodiscard]] QModelIndex index(int row, int column,

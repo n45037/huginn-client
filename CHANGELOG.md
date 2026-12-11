@@ -51,6 +51,12 @@ No release has been tagged from this tree yet. The release process is in
   push-to-talk gating, server mute/deafen reflection, listen-only joins, device
   enumeration/selection, a microphone test path, and the `voice.state` /
   `voice.speaking` roster. A member without SPEAK publishes no audio track.
+- C11 voice UI: participant and speaking rows under voice channels, a voice
+  strip with mute/deafen/leave and a level meter, toolbar and menu voice
+  actions, hold-to-talk, the audio dialog with input/output devices,
+  transmission mode and a microphone test, persisted voice preferences, and
+  per-channel rosters. The Settings toolbar entry opens the focused audio
+  dialog until C12 adds the full settings page.
 
 ### Changed
 

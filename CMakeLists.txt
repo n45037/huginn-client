@@ -160,6 +160,8 @@ add_library(huginn-ui STATIC
     src/ui/dialogs/identity_dialog.h
     src/ui/dialogs/onboarding_dialog.cpp
     src/ui/dialogs/onboarding_dialog.h
+    src/ui/dialogs/voice_audio_dialog.cpp
+    src/ui/dialogs/voice_audio_dialog.h
     src/ui/chat/chat_delegate.cpp
     src/ui/chat/chat_delegate.h
     src/ui/main_window.cpp
@@ -207,6 +209,14 @@ if(HUGINN_BUILD_TESTS)
     )
     add_test(NAME test_main_window COMMAND test_main_window)
     set_tests_properties(test_main_window PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_voice_audio_dialog tests/widgets/test_voice_audio_dialog.cpp)
+    target_link_libraries(test_voice_audio_dialog PRIVATE huginn-ui huginn-core Qt6::Test
+                              huginn-warnings)
+    add_test(NAME test_voice_audio_dialog COMMAND test_voice_audio_dialog)
+    set_tests_properties(test_voice_audio_dialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 

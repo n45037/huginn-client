@@ -81,6 +81,14 @@ void ChannelTreeModel::setVoiceRoster(const QString& channelId, const VoiceRoste
     }
 }
 
+void ChannelTreeModel::clearVoiceRosters() {
+    if (rosters_.isEmpty()) {
+        return;
+    }
+    rosters_.clear();
+    rebuild();
+}
+
 void ChannelTreeModel::rebuild() {
     beginResetModel();
     nodes_.clear();

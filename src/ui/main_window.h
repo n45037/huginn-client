@@ -19,7 +19,9 @@
 #include "model/chat_model.h"
 #include "model/community_state.h"
 #include "model/shell_state.h"
+#include "model/voice_state.h"
 
+#include <QHash>
 #include <QMainWindow>
 #include <QString>
 
@@ -27,6 +29,7 @@ class QAction;
 class QLabel;
 class QListView;
 class QPlainTextEdit;
+class QProgressBar;
 class QPushButton;
 class QTabWidget;
 class QTextBrowser;
@@ -38,11 +41,16 @@ namespace huginn::model {
 class ChannelTreeModel;
 }
 
+namespace huginn::ui {
+class VoiceAudioDialog;
+}
+
 class MainWindow final : public QMainWindow {
     Q_OBJECT
 
 public:
     explicit MainWindow(QString aboutText, QWidget* parent = nullptr);
+    ~MainWindow() override;
 
     /// Renders a plain value snapshot. The session controller will call this
     /// with real data from C06 onward; tests call it with fixtures.
@@ -59,6 +67,18 @@ public:
     void appendMessage(const huginn::model::ChatMessage& message);
     void setDraft(const QString& text);
 
+    /// Live voice presentation. The app forwards the session signals here.
+    void setVoiceChannel(const QString& channelId, bool muted, bool deafened);
+    void clearVoiceChannel();
+    void setVoiceRoster(const QString& channelId, const huginn::model::VoiceRoster& roster);
+    void setSelfVoiceState(bool muted, bool deafened);
+    void setTransmissionMode(huginn::model::TransmissionMode mode);
+    void setMicrophoneLevel(double level);
+    void showError(const QString& message);
+    void openVoiceAudioDialog(const QVector<huginn::model::VoiceDevice>& inputs,
+                              const QVector<huginn::model::VoiceDevice>& outputs, int inputIndex,
+                              int outputIndex, huginn::model::TransmissionMode mode);
+
 signals:
     void connectRequested();
     void disconnectRequested();
@@ -67,6 +87,16 @@ signals:
     void channelSelected(const QString& channelId);
     void messageSubmitted(const QString& channelId, const QString& text);
     void draftChanged(const QString& channelId, const QString& text);
+    void voiceJoinRequested(const QString& channelId);
+    void voiceLeaveRequested();
+    void selfMuteRequested(bool muted);
+    void selfDeafenRequested(bool deafened);
+    void audioSettingsRequested();
+    void inputDeviceSelected(int index);
+    void outputDeviceSelected(int index);
+    void transmissionModeChanged(huginn::model::TransmissionMode mode);
+    void microphoneTestRequested(bool start);
+    void pushToTalkActive(bool active);
 
 private:
     void buildMenus();
@@ -79,7 +109,11 @@ private:
     void buildStatusBar();
 
     void renderStatus(const huginn::model::ShellState& state);
-    void renderVoiceStrip(const huginn::model::ShellState& state);
+    void renderVoiceStrip();
+    void updateVoiceActions();
+    void requestVoiceJoin(const QString& channelId);
+    void setPushToTalk(bool active);
+    [[nodiscard]] QString voiceChannelNameFor(const QString& channelId) const;
 
     void showAbout();
     void showShortcuts();
@@ -102,7 +136,9 @@ private:
     QLabel* voiceLabel_ = nullptr;
     QToolButton* micButton_ = nullptr;
     QToolButton* deafenButton_ = nullptr;
+    QToolButton* pushToTalkButton_ = nullptr;
     QToolButton* leaveVoiceButton_ = nullptr;
+    QProgressBar* voiceLevel_ = nullptr;
     QLabel* connectionLamp_ = nullptr;
     QLabel* connectionStateLabel_ = nullptr;
     QLabel* userLabel_ = nullptr;
@@ -112,7 +148,21 @@ private:
     QLabel* nestBadge_ = nullptr;
     QAction* connectAction_ = nullptr;
     QAction* disconnectAction_ = nullptr;
+    QAction* leaveVoiceAction_ = nullptr;
+    QAction* muteAction_ = nullptr;
+    QAction* deafenAction_ = nullptr;
+    QAction* audioSettingsAction_ = nullptr;
     QString currentChannelId_;
+    QString voiceChannelId_;
+    QString voiceChannelName_;
+    int voiceParticipantCount_ = 0;
+    bool voiceMuted_ = false;
+    bool voiceDeafened_ = false;
+    bool pushToTalkActive_ = false;
+    huginn::model::TransmissionMode transmissionMode_ = huginn::model::TransmissionMode::Continuous;
+    huginn::model::CommunityState community_;
+    QHash<QString, huginn::model::VoiceRoster> voiceRosters_;
+    huginn::ui::VoiceAudioDialog* voiceAudioDialog_ = nullptr;
     huginn::model::ConnectionState state_ = huginn::model::ConnectionState::Disconnected;
     bool suppressDraftSignal_ = false;
 

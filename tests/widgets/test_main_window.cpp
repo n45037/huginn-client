@@ -34,6 +34,7 @@
 #include <QTabWidget>
 #include <QTest>
 #include <QTextBrowser>
+#include <QToolButton>
 #include <QTreeView>
 
 namespace {
@@ -124,6 +125,13 @@ huginn::model::CommunityState communityForTest() {
     lounge.type = QStringLiteral("voice");
     lounge.name = QStringLiteral("Lounge");
     community.channels = {general, offTopic, lounge};
+    huginn::model::CommunityMember ada;
+    ada.userId = QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    ada.displayName = QStringLiteral("Ada");
+    huginn::model::CommunityMember ben;
+    ben.userId = QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FBW");
+    ben.displayName = QStringLiteral("Ben");
+    community.members = {ada, ben};
     return community;
 }
 
@@ -153,6 +161,18 @@ ShellState reconnectingState() {
     state.reconnectSeconds = 5;
     state.errorText = QStringLiteral("Connection lost. Reconnecting in 5s…");
     return state;
+}
+
+huginn::model::VoiceRoster voiceRosterForTest() {
+    huginn::model::VoiceParticipant ada;
+    ada.channelId = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX");
+    ada.userId = QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    ada.speaking = true;
+    huginn::model::VoiceParticipant ben;
+    ben.channelId = ada.channelId;
+    ben.userId = QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FBW");
+    ben.serverMute = true;
+    return {ada, ben};
 }
 
 QString baselinePath(const QString& name) {
@@ -219,6 +239,7 @@ private slots:
     void connectedShell();
     void reconnectingShell();
     void composerSendsAndEmitsDrafts();
+    void voiceControlsAndRoster();
     void screenshots_data();
     void screenshots();
 };
@@ -359,6 +380,96 @@ void MainWindowTest::composerSendsAndEmitsDrafts() {
     QVERIFY(drafts.count() >= 1);
 }
 
+void MainWindowTest::voiceControlsAndRoster() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    MainWindow window(QStringLiteral("about"));
+    window.setShellState(connectedState());
+    window.setCommunity(communityForTest());
+    window.openChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+                       QStringLiteral("# general"));
+    window.show();
+    QCoreApplication::processEvents();
+
+    auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"));
+    auto* label = window.findChild<QLabel*>(QStringLiteral("voiceLabel"));
+    auto* mic = window.findChild<QToolButton*>(QStringLiteral("micButton"));
+    auto* leave = window.findChild<QToolButton*>(QStringLiteral("leaveVoiceButton"));
+    auto* muteAction = window.findChild<QAction*>(QStringLiteral("muteAction"));
+    auto* voice = qobject_cast<huginn::model::ChannelTreeModel*>(tree->model());
+    QVERIFY(tree);
+    QVERIFY(label);
+    QVERIFY(mic);
+    QVERIFY(leave);
+    QVERIFY(muteAction);
+    QVERIFY(voice);
+
+    QSignalSpy joinSpy(&window, &MainWindow::voiceJoinRequested);
+    const QModelIndex lounge =
+        voice->indexForChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"));
+    QVERIFY(lounge.isValid());
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(lounge).center());
+    QCOMPARE(joinSpy.count(), 1);
+    QCOMPARE(joinSpy.at(0).at(0).toString(), QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"));
+
+    window.setVoiceChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"), false, false);
+    window.setVoiceRoster(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"), voiceRosterForTest());
+    QVERIFY(label->text().contains(QStringLiteral("Lounge")));
+    QVERIFY(label->text().contains(QStringLiteral("2")));
+    QVERIFY(mic->isEnabled());
+    QVERIFY(leave->isEnabled());
+    QVERIFY(muteAction->isEnabled());
+    QCOMPARE(voice->rowCount(lounge), 2);
+    QVERIFY(
+        voice->index(0, 0, lounge).data(huginn::model::ChannelTreeModel::SpeakingRole).toBool());
+    QVERIFY(
+        voice->index(1, 0, lounge).data(huginn::model::ChannelTreeModel::ServerMuteRole).toBool());
+
+    QSignalSpy muteSpy(&window, &MainWindow::selfMuteRequested);
+    QSignalSpy deafenSpy(&window, &MainWindow::selfDeafenRequested);
+    QSignalSpy leaveSpy(&window, &MainWindow::voiceLeaveRequested);
+    mic->setChecked(true);
+    QCOMPARE(muteSpy.count(), 1);
+    QCOMPARE(muteSpy.at(0).at(0).toBool(), true);
+    window.setSelfVoiceState(true, true);
+    auto* deafen = window.findChild<QToolButton*>(QStringLiteral("deafenButton"));
+    QVERIFY(deafen);
+    QVERIFY(deafen->isChecked());
+    deafen->setChecked(false);
+    QCOMPARE(deafenSpy.count(), 1);
+    QCOMPARE(deafenSpy.at(0).at(0).toBool(), false);
+    leave->click();
+    QCOMPARE(leaveSpy.count(), 1);
+
+    QSignalSpy pttSpy(&window, &MainWindow::pushToTalkActive);
+    window.setTransmissionMode(huginn::model::TransmissionMode::PushToTalk);
+    auto* pushToTalk = window.findChild<QToolButton*>(QStringLiteral("pushToTalkButton"));
+    QVERIFY(pushToTalk);
+    QVERIFY(pushToTalk->isVisible());
+    QTest::mousePress(pushToTalk, Qt::LeftButton);
+    QCOMPARE(pttSpy.count(), 1);
+    QCOMPARE(pttSpy.at(0).at(0).toBool(), true);
+    QTest::mouseRelease(pushToTalk, Qt::LeftButton);
+    QCOMPARE(pttSpy.count(), 2);
+    QCOMPARE(pttSpy.at(1).at(0).toBool(), false);
+
+    QTest::keyPress(&window, Qt::Key_Space, Qt::ControlModifier);
+    QCOMPARE(pttSpy.count(), 3);
+    QCOMPARE(pttSpy.at(2).at(0).toBool(), true);
+    QTest::keyRelease(&window, Qt::Key_Space, Qt::ControlModifier);
+    QCOMPARE(pttSpy.count(), 4);
+    QCOMPARE(pttSpy.at(3).at(0).toBool(), false);
+
+    auto* audioAction = window.findChild<QAction*>(QStringLiteral("audioSettingsAction"));
+    QVERIFY(audioAction);
+    QSignalSpy audioSpy(&window, &MainWindow::audioSettingsRequested);
+    audioAction->trigger();
+    QCOMPARE(audioSpy.count(), 1);
+
+    window.clearVoiceChannel();
+    QCOMPARE(label->text(), QStringLiteral("Voice: not connected"));
+    QVERIFY(!mic->isEnabled());
+}
+
 void MainWindowTest::screenshots_data() {
     QTest::addColumn<QString>("name");
     QTest::addColumn<int>("theme");
@@ -371,6 +482,8 @@ void MainWindowTest::screenshots_data() {
         << QStringLiteral("connected-light") << static_cast<int>(huginn::ui::ThemeMode::Light) << 1;
     QTest::newRow("reconnecting-dark") << QStringLiteral("reconnecting-dark")
                                        << static_cast<int>(huginn::ui::ThemeMode::Dark) << 2;
+    QTest::newRow("voice-dark") << QStringLiteral("voice-dark")
+                                << static_cast<int>(huginn::ui::ThemeMode::Dark) << 3;
 }
 
 void MainWindowTest::screenshots() {
@@ -388,6 +501,15 @@ void MainWindowTest::screenshots() {
         window.setMessages(messagesForTest());
     } else if (state == 2) {
         window.setShellState(reconnectingState());
+    } else if (state == 3) {
+        window.setShellState(connectedState());
+        window.setCommunity(communityForTest());
+        window.openChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+                           QStringLiteral("# general"));
+        window.setMessages(messagesForTest());
+        window.setVoiceRoster(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"),
+                              voiceRosterForTest());
+        window.setVoiceChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"), false, false);
     }
     window.show();
     QCoreApplication::processEvents();

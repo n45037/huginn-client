@@ -31,6 +31,47 @@ constexpr int kOutboxBaseDelayMs = 1000;
 constexpr int kOutboxMaximumDelayMs = 60000;
 constexpr quint64 kSpeakPermission = 1ULL << 8;
 constexpr quint64 kAdministratorPermission = 1ULL << 11;
+constexpr const char* kVoiceTransmissionSetting = "voice.transmission_mode";
+constexpr const char* kVoiceInputSetting = "voice.input_device";
+constexpr const char* kVoiceOutputSetting = "voice.output_device";
+
+QString transmissionModeName(voice::TransmissionMode mode) {
+    switch (mode) {
+    case voice::TransmissionMode::Continuous:
+        return QStringLiteral("continuous");
+    case voice::TransmissionMode::VoiceActivity:
+        return QStringLiteral("voice_activity");
+    case voice::TransmissionMode::PushToTalk:
+        return QStringLiteral("push_to_talk");
+    }
+    return QStringLiteral("continuous");
+}
+
+voice::TransmissionMode transmissionModeFromName(const QString& name) {
+    if (name == QStringLiteral("voice_activity")) {
+        return voice::TransmissionMode::VoiceActivity;
+    }
+    if (name == QStringLiteral("push_to_talk")) {
+        return voice::TransmissionMode::PushToTalk;
+    }
+    return voice::TransmissionMode::Continuous;
+}
+
+QString deviceSettingValue(const voice::VoiceDevice& device) {
+    return device.guid.isEmpty() ? device.name : device.guid;
+}
+
+int findDeviceIndex(const QVector<model::VoiceDevice>& devices, const QString& value) {
+    if (value.isEmpty()) {
+        return -1;
+    }
+    for (int index = 0; index < devices.size(); ++index) {
+        if (devices.at(index).guid == value || devices.at(index).name == value) {
+            return index;
+        }
+    }
+    return -1;
+}
 
 QUrl endpoint(const QUrl& base, const QString& path) {
     QUrl url = base;
@@ -55,8 +96,9 @@ SessionController::SessionController(QString dataDir, QObject* parent)
     qRegisterMetaType<QVector<model::ChatMessage>>("QVector<huginn::model::ChatMessage>");
     qRegisterMetaType<api::ApiVoiceSession>("huginn::api::ApiVoiceSession");
     qRegisterMetaType<model::VoiceRoster>("huginn::model::VoiceRoster");
-    qRegisterMetaType<voice::VoiceDevice>("huginn::voice::VoiceDevice");
-    qRegisterMetaType<voice::TransmissionMode>("huginn::voice::TransmissionMode");
+    qRegisterMetaType<model::VoiceDevice>("huginn::model::VoiceDevice");
+    qRegisterMetaType<QVector<model::VoiceDevice>>("QVector<huginn::voice::VoiceDevice>");
+    qRegisterMetaType<model::TransmissionMode>("huginn::model::TransmissionMode");
     outboxTimer_->setSingleShot(true);
     connect(outboxTimer_, &QTimer::timeout, this, &SessionController::flushOutbox);
 
@@ -129,6 +171,9 @@ void SessionController::start(const api::NestDiscovery& discovery, const api::Au
         emit errorOccurred(error);
         return;
     }
+    transmissionMode_ = transmissionModeFromName(database_.setting(
+        QString::fromLatin1(kVoiceTransmissionSetting), QStringLiteral("continuous")));
+    emit voicePreferencesLoaded(transmissionMode_);
 
     store::NestRecord nest;
     nest.url = nestUrl_;
@@ -424,8 +469,12 @@ void SessionController::setSelfDeafened(bool deafened) {
     updateSelfVoiceState(std::nullopt, deafened);
 }
 
-void SessionController::setTransmissionMode(voice::TransmissionMode mode) {
+void SessionController::setTransmissionMode(model::TransmissionMode mode) {
     transmissionMode_ = mode;
+    if (database_.isOpen()) {
+        database_.setSetting(QString::fromLatin1(kVoiceTransmissionSetting),
+                             transmissionModeName(mode));
+    }
     if (voicePeer_) {
         voicePeer_->setTransmissionMode(mode);
     }
@@ -438,24 +487,76 @@ void SessionController::setPushToTalkActive(bool active) {
     }
 }
 
-QVector<voice::VoiceDevice> SessionController::inputDevices() {
+QVector<model::VoiceDevice> SessionController::inputDevices() {
     auto* engine = voiceEngine();
-    return engine != nullptr ? engine->inputDevices() : QVector<voice::VoiceDevice>{};
+    return engine != nullptr ? engine->inputDevices() : QVector<model::VoiceDevice>{};
 }
 
-QVector<voice::VoiceDevice> SessionController::outputDevices() {
+QVector<model::VoiceDevice> SessionController::outputDevices() {
     auto* engine = voiceEngine();
-    return engine != nullptr ? engine->outputDevices() : QVector<voice::VoiceDevice>{};
+    return engine != nullptr ? engine->outputDevices() : QVector<model::VoiceDevice>{};
 }
 
 bool SessionController::selectInputDevice(int index) {
     auto* engine = voiceEngine();
-    return engine != nullptr && engine->selectInputDevice(index);
+    if (engine == nullptr || !engine->selectInputDevice(index)) {
+        return false;
+    }
+    selectedInputIndex_ = index;
+    const auto devices = engine->inputDevices();
+    if (index >= 0 && index < devices.size() && database_.isOpen()) {
+        database_.setSetting(QString::fromLatin1(kVoiceInputSetting),
+                             deviceSettingValue(devices.at(index)));
+    }
+    return true;
 }
 
 bool SessionController::selectOutputDevice(int index) {
     auto* engine = voiceEngine();
-    return engine != nullptr && engine->selectOutputDevice(index);
+    if (engine == nullptr || !engine->selectOutputDevice(index)) {
+        return false;
+    }
+    selectedOutputIndex_ = index;
+    const auto devices = engine->outputDevices();
+    if (index >= 0 && index < devices.size() && database_.isOpen()) {
+        database_.setSetting(QString::fromLatin1(kVoiceOutputSetting),
+                             deviceSettingValue(devices.at(index)));
+    }
+    return true;
+}
+
+void SessionController::setInputDevice(int index) {
+    if (!selectInputDevice(index)) {
+        emit errorOccurred(QStringLiteral("The input device could not be selected."));
+    }
+}
+
+void SessionController::setOutputDevice(int index) {
+    if (!selectOutputDevice(index)) {
+        emit errorOccurred(QStringLiteral("The output device could not be selected."));
+    }
+}
+
+void SessionController::requestVoiceDevices() {
+    auto* engine = voiceEngine();
+    if (engine == nullptr) {
+        emit voiceAudioSettingsLoaded({}, {}, selectedInputIndex_, selectedOutputIndex_,
+                                      transmissionMode_);
+        return;
+    }
+    const auto inputs = engine->inputDevices();
+    const auto outputs = engine->outputDevices();
+    if (devicesApplied_) {
+        selectedInputIndex_ = findDeviceIndex(
+            inputs, database_.isOpen() ? database_.setting(QString::fromLatin1(kVoiceInputSetting))
+                                       : QString());
+        selectedOutputIndex_ = findDeviceIndex(
+            outputs, database_.isOpen()
+                         ? database_.setting(QString::fromLatin1(kVoiceOutputSetting))
+                         : QString());
+    }
+    emit voiceAudioSettingsLoaded(inputs, outputs, selectedInputIndex_, selectedOutputIndex_,
+                                  transmissionMode_);
 }
 
 void SessionController::startMicrophoneTest() {
@@ -498,8 +599,31 @@ void SessionController::stopMicrophoneTest() {
 voice::VoiceEngine* SessionController::voiceEngine() {
     if (!voiceEngine_) {
         voiceEngine_ = voice::create_voice_engine();
+        applySavedDevices();
     }
     return voiceEngine_.get();
+}
+
+void SessionController::applySavedDevices() {
+    if (devicesApplied_ || voiceEngine_ == nullptr || !voiceEngine_->available()) {
+        return;
+    }
+    devicesApplied_ = true;
+    const auto inputs = voiceEngine_->inputDevices();
+    const auto outputs = voiceEngine_->outputDevices();
+    const QString inputValue =
+        database_.isOpen() ? database_.setting(QString::fromLatin1(kVoiceInputSetting)) : QString();
+    const QString outputValue = database_.isOpen()
+                                    ? database_.setting(QString::fromLatin1(kVoiceOutputSetting))
+                                    : QString();
+    selectedInputIndex_ = findDeviceIndex(inputs, inputValue);
+    selectedOutputIndex_ = findDeviceIndex(outputs, outputValue);
+    if (selectedInputIndex_ >= 0) {
+        voiceEngine_->selectInputDevice(selectedInputIndex_);
+    }
+    if (selectedOutputIndex_ >= 0) {
+        voiceEngine_->selectOutputDevice(selectedOutputIndex_);
+    }
 }
 
 void SessionController::startVoicePeer() {
@@ -581,6 +705,10 @@ void SessionController::startVoicePeer() {
         emit errorOccurred(QStringLiteral("The media peer could not be created."));
         return;
     }
+    voicePeer_->setMicrophoneLevelCallback([this](double level) {
+        QMetaObject::invokeMethod(
+            this, [this, level] { emit microphoneLevel(level); }, Qt::QueuedConnection);
+    });
     applyVoiceGates();
     voicePeer_->start();
 }

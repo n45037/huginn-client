@@ -1,6 +1,6 @@
 # C11 — Voice user experience
 
-Status: in progress
+Status: complete
 Goal: make the C10 voice engine usable from the shell: join and leave from the
 channel tree, see who is in voice, see who is speaking, and control mute,
 deafen, transmission mode, devices, and the microphone test.
@@ -33,32 +33,40 @@ Read first: `AGENTS.md`, `docs/PLAN.md` section 10, `docs/PROGRESS.md`,
   for every channel, not only the active one, and emits the channel ID with
   each roster change.
 
-- [ ] **Task 2 — Voice strip and controls.**
+- [x] **Task 2 — Voice strip and controls.**
   Joining a voice channel from the tree, leaving, microphone mute, deafen, and
-  push-to-talk. Convert the toolbar mute/deafen placeholders into live checkable
-  actions with shortcuts, mirror them in the voice strip, and show the channel
-  name, participant count, self state, and a local level/speaking indicator.
+  push-to-talk. The toolbar mute/deafen placeholders are live checkable actions
+  with shortcuts and are mirrored in the strip and the Connection menu. The
+  strip shows the channel name, participant count, self state, a level meter,
+  and a Talk button in push-to-talk mode. Ctrl/Cmd+Space is hold-to-talk.
 
-- [ ] **Task 3 — Voice audio dialog.**
+- [x] **Task 3 — Voice audio dialog.**
   Input and output device selection, transmission mode (continuous, voice
   activity, push-to-talk), and a microphone test with a level meter. Persist
   the transmission mode and selected device GUIDs in the local settings table.
   The dialog receives data from the app and emits intents; it never touches the
-  engine.
+  engine. Done: `VoiceAudioDialog`, `voiceAudioSettingsLoaded`, saved input and
+  output GUIDs, saved transmission mode, and a live level meter. C12 replaces
+  the placeholder Settings entry with the full settings page.
 
-- [ ] **Task 4 — Application wiring and errors.**
+- [x] **Task 4 — Application wiring and errors.**
   Connect `voiceJoined`, `voiceLeft`, `voiceRosterChanged`,
   `selfVoiceStateChanged`, `microphoneLevel`, and yes `errorOccurred` to the
   window. Voice errors surface in the status bar without flipping the gateway
   state. Leave voice on disconnect and clear the tree/strip. Open the audio
-  dialog from Tools/Audio settings and the Settings toolbar action.
+  dialog from Tools/Audio settings and the Settings toolbar action. Done: the
+  app forwards every voice intent through queued session calls; voice errors
+  use the status bar and no longer flip the gateway state to Offline. The
+  active voice channel is selected in the tree and re-selected after a
+  community refresh.
 
-- [ ] **Task 5 — Verification and hand-off.**
+- [x] **Task 5 — Verification and hand-off.**
   Widget tests for the voice strip, participant rows, speaking, mute/deafen,
   push-to-talk visibility, and the audio dialog. Add a voice screenshot row and
-  regenerate the macOS baselines. Run `make check`, `make voice-check`,
-  `make perf`, and `make docs-check`. Update PLAN, architecture, UI design,
-  CHANGELOG, PROGRESS, and this file.
+  regenerate the macOS baselines. Done: 21 test targets pass in both builds;
+  `voice-dark.png` is the new baseline; `make perf` reports 595 ms median on a
+  busy host. PLAN, architecture, UI design, CHANGELOG, PROGRESS, and this file
+  were updated.
 
 ## Acceptance criteria
 
@@ -79,14 +87,26 @@ Read first: `AGENTS.md`, `docs/PLAN.md` section 10, `docs/PROGRESS.md`,
 - `test_channel_tree_model` covers participant rows, speaking updates, and
   roster changes across `setCommunity`.
 - `test_main_window` covers join/leave intents, mute/deafen toggles, the strip,
-  participant rows, PTT visibility, and the audio dialog.
-- `test_voice_audio_dialog` covers device population, changes, mode, and level.
-- `make check`, `make voice-check`, `make docs-check`, `make perf`.
+  participant rows, PTT visibility, and the audio-settings intent.
+- `test_voice_audio_dialog` covers device population, device and mode changes,
+  the microphone-test signal, the level meter, in-voice disabling, and missing
+  devices.
+- `test_session` covers multi-channel rosters, speaking in a non-active channel,
+  and loading/saving the transmission-mode setting.
+- `make check` and `make voice-check`: 21/21 in both builds.
+- `make docs-check`: 34 Markdown files, 83 links, 21 guide sections, protocol
+  `1.0.0-rc.2` pinned.
+- `make perf`: 595 ms median, dev Debug offscreen on a busy host.
 
 ## Known gaps
 
 - Per-user volume needs a track-to-user mapping the protocol does not define.
-  Record it as a gap instead of inventing track IDs.
+  It stays out of C11 instead of inventing track IDs.
+- The microphone test opens a second ADM. It is not exercised by automated
+  tests because CI has no input device; the dialog and signal path are tested
+  with a fake device list.
+- The Settings toolbar entry opens the focused audio dialog until C12 adds the
+  full settings page.
 - C12 owns the full settings page and notification preferences; C11 adds only
   the focused voice audio dialog.
 - No disposable nest is available for a live smoke test.

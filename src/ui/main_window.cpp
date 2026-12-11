@@ -19,6 +19,7 @@
 #include "model/channel_tree_model.h"
 #include "model/chat_model.h"
 #include "ui/chat/chat_delegate.h"
+#include "ui/dialogs/voice_audio_dialog.h"
 #include "ui/tree/channel_tree_delegate.h"
 
 #include <QAction>
@@ -37,7 +38,9 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
@@ -126,6 +129,7 @@ QString welcomeText(const huginn::model::ShellState& state) {
 MainWindow::MainWindow(QString aboutText, QWidget* parent)
     : QMainWindow(parent), aboutText_(std::move(aboutText)) {
     setObjectName(QStringLiteral("mainWindow"));
+    qApp->installEventFilter(this);
     setWindowTitle(tr("Huginn"));
     resize(1024, 700);
     setMinimumSize(760, 500);
@@ -155,6 +159,10 @@ MainWindow::MainWindow(QString aboutText, QWidget* parent)
     setShellState(state);
 }
 
+MainWindow::~MainWindow() {
+    qApp->removeEventFilter(this);
+}
+
 void MainWindow::buildMenus() {
     auto* huginnMenu = menuBar()->addMenu(tr("&Huginn"));
     auto* aboutAction = huginnMenu->addAction(tr("&About Huginn"));
@@ -182,6 +190,11 @@ void MainWindow::buildMenus() {
     disconnectAction_->setToolTip(tr("Disconnect from the current nest"));
     disconnectAction_->setEnabled(false);
     connect(disconnectAction_, &QAction::triggered, this, &MainWindow::disconnectRequested);
+    leaveVoiceAction_ = connectionMenu->addAction(tr("&Leave voice"));
+    leaveVoiceAction_->setObjectName(QStringLiteral("leaveVoiceAction"));
+    leaveVoiceAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
+    leaveVoiceAction_->setEnabled(false);
+    connect(leaveVoiceAction_, &QAction::triggered, this, &MainWindow::voiceLeaveRequested);
     connectionMenu->addSeparator();
     auto* bookmarksAction = connectionMenu->addAction(tr("&Bookmarks"));
     bookmarksAction->setEnabled(false);
@@ -194,8 +207,10 @@ void MainWindow::buildMenus() {
     auto* identityAction = toolsMenu->addAction(tr("&Identity"));
     identityAction->setToolTip(tr("Show the public identity key"));
     connect(identityAction, &QAction::triggered, this, &MainWindow::identityRequested);
-    auto* audioAction = toolsMenu->addAction(tr("&Audio settings"));
-    audioAction->setEnabled(false);
+    audioSettingsAction_ =
+        toolsMenu->addAction(style()->standardIcon(QStyle::SP_MediaVolume), tr("&Audio settings"));
+    audioSettingsAction_->setObjectName(QStringLiteral("audioSettingsAction"));
+    connect(audioSettingsAction_, &QAction::triggered, this, &MainWindow::audioSettingsRequested);
     auto* dataAction = toolsMenu->addAction(tr("Open data &folder"));
     dataAction->setEnabled(false);
 
@@ -237,19 +252,41 @@ void MainWindow::buildToolbar() {
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);
 
-    auto* muteAction =
+    muteAction_ =
         toolbar->addAction(style()->standardIcon(QStyle::SP_MediaVolumeMuted), tr("Mute"));
-    muteAction->setEnabled(false);
-    muteAction->setToolTip(tr("Join a voice channel to mute"));
-    auto* deafenAction =
-        toolbar->addAction(style()->standardIcon(QStyle::SP_MediaVolume), tr("Deafen"));
-    deafenAction->setEnabled(false);
-    deafenAction->setToolTip(tr("Join a voice channel to deafen"));
+    muteAction_->setObjectName(QStringLiteral("muteAction"));
+    muteAction_->setCheckable(true);
+    muteAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
+    muteAction_->setEnabled(false);
+    muteAction_->setToolTip(tr("Join a voice channel to mute"));
+    connect(muteAction_, &QAction::toggled, this, [this](bool checked) {
+        if (voiceChannelId_.isEmpty() || voiceMuted_ == checked) {
+            return;
+        }
+        voiceMuted_ = checked;
+        renderVoiceStrip();
+        emit selfMuteRequested(checked);
+    });
+
+    deafenAction_ = toolbar->addAction(style()->standardIcon(QStyle::SP_MediaVolume), tr("Deafen"));
+    deafenAction_->setObjectName(QStringLiteral("deafenAction"));
+    deafenAction_->setCheckable(true);
+    deafenAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D));
+    deafenAction_->setEnabled(false);
+    deafenAction_->setToolTip(tr("Join a voice channel to deafen"));
+    connect(deafenAction_, &QAction::toggled, this, [this](bool checked) {
+        if (voiceChannelId_.isEmpty() || voiceDeafened_ == checked) {
+            return;
+        }
+        voiceDeafened_ = checked;
+        renderVoiceStrip();
+        emit selfDeafenRequested(checked);
+    });
 
     auto* settingsAction = toolbar->addAction(
         style()->standardIcon(QStyle::SP_FileDialogDetailedView), tr("Settings"));
-    settingsAction->setToolTip(tr("Settings arrive in C12"));
-    connect(settingsAction, &QAction::triggered, this, &MainWindow::settingsRequested);
+    settingsAction->setToolTip(tr("Audio settings (more in C12)"));
+    connect(settingsAction, &QAction::triggered, this, &MainWindow::audioSettingsRequested);
 }
 
 QWidget* MainWindow::buildLeftPane() {
@@ -294,6 +331,18 @@ QWidget* MainWindow::buildLeftPane() {
                             current.data(huginn::model::ChannelTreeModel::NameRole).toString());
                 emit channelSelected(currentChannelId_);
             });
+    const auto activateVoice = [this](const QModelIndex& index) {
+        if (!index.isValid()) {
+            return;
+        }
+        const auto kind = static_cast<huginn::model::ChannelTreeModel::Kind>(
+            index.data(huginn::model::ChannelTreeModel::KindRole).toInt());
+        if (kind == huginn::model::ChannelTreeModel::Kind::Voice) {
+            requestVoiceJoin(index.data(huginn::model::ChannelTreeModel::ChannelIdRole).toString());
+        }
+    };
+    connect(channelTree_, &QTreeView::clicked, this, activateVoice);
+    connect(channelTree_, &QTreeView::activated, this, activateVoice);
     layout->addWidget(channelTree_, 1);
 
     layout->addWidget(buildVoiceStrip());
@@ -415,6 +464,14 @@ QWidget* MainWindow::buildVoiceStrip() {
     micButton_->setCheckable(true);
     micButton_->setAccessibleName(tr("Toggle microphone mute"));
     micButton_->setEnabled(false);
+    connect(micButton_, &QToolButton::toggled, this, [this](bool checked) {
+        if (voiceChannelId_.isEmpty() || voiceMuted_ == checked) {
+            return;
+        }
+        voiceMuted_ = checked;
+        renderVoiceStrip();
+        emit selfMuteRequested(checked);
+    });
     layout->addWidget(micButton_);
 
     deafenButton_ = new QToolButton(strip);
@@ -423,13 +480,44 @@ QWidget* MainWindow::buildVoiceStrip() {
     deafenButton_->setCheckable(true);
     deafenButton_->setAccessibleName(tr("Toggle deafen"));
     deafenButton_->setEnabled(false);
+    connect(deafenButton_, &QToolButton::toggled, this, [this](bool checked) {
+        if (voiceChannelId_.isEmpty() || voiceDeafened_ == checked) {
+            return;
+        }
+        voiceDeafened_ = checked;
+        renderVoiceStrip();
+        emit selfDeafenRequested(checked);
+    });
     layout->addWidget(deafenButton_);
+
+    pushToTalkButton_ = new QToolButton(strip);
+    pushToTalkButton_->setObjectName(QStringLiteral("pushToTalkButton"));
+    pushToTalkButton_->setText(tr("Talk"));
+    pushToTalkButton_->setAccessibleName(tr("Push to talk"));
+    pushToTalkButton_->setToolTip(tr("Hold to transmit (Ctrl/Cmd+Space)"));
+    pushToTalkButton_->setEnabled(false);
+    pushToTalkButton_->setVisible(false);
+    connect(pushToTalkButton_, &QToolButton::pressed, this, [this] { setPushToTalk(true); });
+    connect(pushToTalkButton_, &QToolButton::released, this, [this] { setPushToTalk(false); });
+    layout->addWidget(pushToTalkButton_);
+
+    voiceLevel_ = new QProgressBar(strip);
+    voiceLevel_->setObjectName(QStringLiteral("voiceLevel"));
+    voiceLevel_->setRange(0, 100);
+    voiceLevel_->setValue(0);
+    voiceLevel_->setTextVisible(false);
+    voiceLevel_->setFixedWidth(54);
+    voiceLevel_->setFixedHeight(8);
+    voiceLevel_->setAccessibleName(tr("Microphone level"));
+    voiceLevel_->setVisible(false);
+    layout->addWidget(voiceLevel_);
 
     leaveVoiceButton_ = new QToolButton(strip);
     leaveVoiceButton_->setObjectName(QStringLiteral("leaveVoiceButton"));
     leaveVoiceButton_->setText(tr("Leave"));
     leaveVoiceButton_->setAccessibleName(tr("Leave voice channel"));
     leaveVoiceButton_->setEnabled(false);
+    connect(leaveVoiceButton_, &QToolButton::clicked, this, &MainWindow::voiceLeaveRequested);
     layout->addWidget(leaveVoiceButton_);
 
     return strip;
@@ -472,6 +560,15 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
     disconnectAction_->setEnabled(active);
     if (!active) {
         channelModel_->setCommunity({});
+        channelModel_->clearVoiceRosters();
+        clearVoiceChannel();
+        voiceRosters_.clear();
+    } else if (!state.voiceChannelName.isEmpty()) {
+        // Static shell fixtures and early smoke tests can seed the strip.
+        voiceChannelName_ = state.voiceChannelName;
+        voiceParticipantCount_ = state.voiceParticipantCount;
+        voiceMuted_ = state.voiceMuted;
+        voiceDeafened_ = state.voiceDeafened;
     }
     const bool connected = state.connection == ConnectionState::Online;
     const bool hasNest = !state.nestName.isEmpty();
@@ -490,7 +587,7 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
                                : state.nestName);
 
     renderStatus(state);
-    renderVoiceStrip(state);
+    renderVoiceStrip();
 
     composer_->setEnabled(connected && !currentChannelId_.isEmpty());
     sendButton_->setEnabled(connected && !currentChannelId_.isEmpty() &&
@@ -511,11 +608,22 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
 }
 
 void MainWindow::setCommunity(const huginn::model::CommunityState& community) {
+    community_ = community;
     if (channelModel_ != nullptr) {
         channelModel_->setCommunity(community);
         channelTree_->expandAll();
-        channelTree_->clearSelection();
-        channelTree_->setCurrentIndex({});
+        const QSignalBlocker blocker(channelTree_);
+        if (!voiceChannelId_.isEmpty()) {
+            const auto voice = channelModel_->indexForChannel(voiceChannelId_);
+            if (voice.isValid()) {
+                channelTree_->expand(voice.parent());
+                channelTree_->setCurrentIndex(voice);
+            }
+            voiceChannelName_ = voiceChannelNameFor(voiceChannelId_);
+            const auto roster = voiceRosters_.constFind(voiceChannelId_);
+            voiceParticipantCount_ = roster == voiceRosters_.cend() ? 0 : roster->size();
+            renderVoiceStrip();
+        }
     }
 }
 
@@ -544,20 +652,178 @@ void MainWindow::renderStatus(const huginn::model::ShellState& state) {
     }
 }
 
-void MainWindow::renderVoiceStrip(const huginn::model::ShellState& state) {
-    const bool inVoice = !state.voiceChannelName.isEmpty();
+void MainWindow::renderVoiceStrip() {
+    const bool inVoice = !voiceChannelId_.isEmpty() || !voiceChannelName_.isEmpty();
     if (inVoice) {
-        voiceLabel_->setText(
-            tr("Voice: %1 (%2)").arg(state.voiceChannelName).arg(state.voiceParticipantCount));
+        const QString name = voiceChannelName_.isEmpty() ? tr("Voice channel") : voiceChannelName_;
+        voiceLabel_->setText(tr("Voice: %1 (%2)").arg(name).arg(voiceParticipantCount_));
     } else {
         voiceLabel_->setText(tr("Voice: not connected"));
+    }
+
+    {
+        const QSignalBlocker micBlocker(micButton_);
+        const QSignalBlocker deafenBlocker(deafenButton_);
+        const QSignalBlocker muteBlocker(muteAction_);
+        const QSignalBlocker deafenActionBlocker(deafenAction_);
+        micButton_->setChecked(voiceMuted_);
+        deafenButton_->setChecked(voiceDeafened_);
+        muteAction_->setChecked(voiceMuted_);
+        deafenAction_->setChecked(voiceDeafened_);
     }
 
     micButton_->setEnabled(inVoice);
     deafenButton_->setEnabled(inVoice);
     leaveVoiceButton_->setEnabled(inVoice);
-    micButton_->setChecked(state.voiceMuted);
-    deafenButton_->setChecked(state.voiceDeafened);
+    leaveVoiceAction_->setEnabled(inVoice);
+    voiceLevel_->setVisible(inVoice);
+    const bool pushToTalk = transmissionMode_ == huginn::model::TransmissionMode::PushToTalk;
+    pushToTalkButton_->setVisible(inVoice && pushToTalk);
+    pushToTalkButton_->setEnabled(inVoice && pushToTalk);
+    pushToTalkButton_->setChecked(pushToTalkActive_);
+
+    updateVoiceActions();
+}
+
+void MainWindow::updateVoiceActions() {
+    const bool inVoice = !voiceChannelId_.isEmpty() || !voiceChannelName_.isEmpty();
+    muteAction_->setEnabled(inVoice);
+    deafenAction_->setEnabled(inVoice);
+    muteAction_->setText(voiceMuted_ ? tr("Unmute") : tr("Mute"));
+    deafenAction_->setText(voiceDeafened_ ? tr("Undeafen") : tr("Deafen"));
+    muteAction_->setIcon(
+        style()->standardIcon(voiceMuted_ ? QStyle::SP_MediaVolumeMuted : QStyle::SP_MediaVolume));
+    deafenAction_->setIcon(style()->standardIcon(voiceDeafened_ ? QStyle::SP_MediaVolumeMuted
+                                                                : QStyle::SP_MediaVolume));
+    muteAction_->setToolTip(
+        inVoice ? (voiceMuted_ ? tr("Unmute the microphone") : tr("Mute the microphone"))
+                : tr("Join a voice channel to mute"));
+    deafenAction_->setToolTip(inVoice ? (voiceDeafened_ ? tr("Undeafen") : tr("Deafen"))
+                                      : tr("Join a voice channel to deafen"));
+}
+
+void MainWindow::requestVoiceJoin(const QString& channelId) {
+    if (channelId.isEmpty() || channelId == voiceChannelId_) {
+        return;
+    }
+    emit voiceJoinRequested(channelId);
+}
+
+void MainWindow::setVoiceChannel(const QString& channelId, bool muted, bool deafened) {
+    voiceChannelId_ = channelId;
+    voiceChannelName_ = voiceChannelNameFor(channelId);
+    voiceMuted_ = muted;
+    voiceDeafened_ = deafened;
+    const auto roster = voiceRosters_.constFind(channelId);
+    voiceParticipantCount_ = roster == voiceRosters_.cend() ? 0 : roster->size();
+    if (channelModel_ != nullptr) {
+        const auto index = channelModel_->indexForChannel(channelId);
+        if (index.isValid()) {
+            channelTree_->expand(index.parent());
+            const QSignalBlocker blocker(channelTree_);
+            channelTree_->setCurrentIndex(index);
+        }
+    }
+    renderVoiceStrip();
+}
+
+void MainWindow::clearVoiceChannel() {
+    voiceChannelId_.clear();
+    voiceChannelName_.clear();
+    voiceParticipantCount_ = 0;
+    voiceMuted_ = false;
+    voiceDeafened_ = false;
+    pushToTalkActive_ = false;
+    if (voiceLevel_ != nullptr) {
+        voiceLevel_->setValue(0);
+    }
+    renderVoiceStrip();
+}
+
+void MainWindow::setVoiceRoster(const QString& channelId,
+                                const huginn::model::VoiceRoster& roster) {
+    voiceRosters_[channelId] = roster;
+    if (channelModel_ != nullptr) {
+        channelModel_->setVoiceRoster(channelId, roster);
+        channelTree_->expandAll();
+    }
+    if (channelId == voiceChannelId_) {
+        voiceParticipantCount_ = roster.size();
+        renderVoiceStrip();
+    }
+}
+
+void MainWindow::setSelfVoiceState(bool muted, bool deafened) {
+    voiceMuted_ = muted;
+    voiceDeafened_ = deafened;
+    renderVoiceStrip();
+}
+
+void MainWindow::setTransmissionMode(huginn::model::TransmissionMode mode) {
+    transmissionMode_ = mode;
+    if (mode != huginn::model::TransmissionMode::PushToTalk && pushToTalkActive_) {
+        setPushToTalk(false);
+    }
+    renderVoiceStrip();
+}
+
+void MainWindow::setMicrophoneLevel(double level) {
+    if (voiceLevel_ != nullptr) {
+        voiceLevel_->setValue(qBound(0, qRound(level * 400.0), 100));
+    }
+    if (voiceAudioDialog_ != nullptr) {
+        voiceAudioDialog_->setMicrophoneLevel(level);
+    }
+}
+
+void MainWindow::openVoiceAudioDialog(const QVector<huginn::model::VoiceDevice>& inputs,
+                                      const QVector<huginn::model::VoiceDevice>& outputs,
+                                      int inputIndex, int outputIndex,
+                                      huginn::model::TransmissionMode mode) {
+    setTransmissionMode(mode);
+    huginn::ui::VoiceAudioDialog dialog(inputs, outputs, inputIndex, outputIndex, mode,
+                                        !voiceChannelId_.isEmpty(), this);
+    voiceAudioDialog_ = &dialog;
+    connect(&dialog, &huginn::ui::VoiceAudioDialog::inputDeviceSelected, this,
+            &MainWindow::inputDeviceSelected);
+    connect(&dialog, &huginn::ui::VoiceAudioDialog::outputDeviceSelected, this,
+            &MainWindow::outputDeviceSelected);
+    connect(&dialog, &huginn::ui::VoiceAudioDialog::microphoneTestRequested, this,
+            &MainWindow::microphoneTestRequested);
+    connect(&dialog, &huginn::ui::VoiceAudioDialog::transmissionModeChanged, this,
+            [this](huginn::model::TransmissionMode selected) {
+                if (transmissionMode_ != selected) {
+                    setTransmissionMode(selected);
+                    emit transmissionModeChanged(selected);
+                }
+            });
+    dialog.exec();
+    voiceAudioDialog_ = nullptr;
+}
+
+void MainWindow::showError(const QString& message) {
+    statusBar()->showMessage(message, 8000);
+}
+
+void MainWindow::setPushToTalk(bool active) {
+    if (pushToTalkActive_ == active) {
+        return;
+    }
+    pushToTalkActive_ = active;
+    {
+        const QSignalBlocker blocker(pushToTalkButton_);
+        pushToTalkButton_->setChecked(active);
+    }
+    emit pushToTalkActive(active);
+}
+
+QString MainWindow::voiceChannelNameFor(const QString& channelId) const {
+    for (const auto& channel : community_.channels) {
+        if (channel.id == channelId) {
+            return channel.name;
+        }
+    }
+    return channelId;
 }
 
 void MainWindow::openChannel(const QString& channelId, const QString& title) {
@@ -610,6 +876,17 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             return true;
         }
     }
+    if ((event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) &&
+        transmissionMode_ == huginn::model::TransmissionMode::PushToTalk &&
+        !voiceChannelId_.isEmpty() && isVisible() && QApplication::activeModalWidget() == nullptr) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Space && key->modifiers() == Qt::ControlModifier) {
+            if (!key->isAutoRepeat()) {
+                setPushToTalk(event->type() == QEvent::KeyPress);
+            }
+            return true;
+        }
+    }
     return QMainWindow::eventFilter(watched, event);
 }
 
@@ -624,6 +901,7 @@ void MainWindow::showShortcuts() {
                                 "Settings: Ctrl/Cmd+,\n"
                                 "Toggle microphone mute: Ctrl/Cmd+Shift+M\n"
                                 "Toggle deafen: Ctrl/Cmd+Shift+D\n"
+                                "Push to talk: hold Ctrl/Cmd+Space\n"
                                 "Next tab: Ctrl+Tab\n"
                                 "Previous tab: Ctrl+Shift+Tab\n"
                                 "Focus composer: Ctrl/Cmd+T\n"

@@ -87,15 +87,18 @@ public:
     /// with a REST PATCH; server state is authoritative when it arrives.
     void setSelfMuted(bool muted);
     void setSelfDeafened(bool deafened);
-    void setTransmissionMode(huginn::voice::TransmissionMode mode);
+    void setTransmissionMode(huginn::model::TransmissionMode mode);
     void setPushToTalkActive(bool active);
 
     /// Audio device enumeration and selection. The engine is created lazily,
     /// so these may be called before joining a voice channel.
-    [[nodiscard]] QVector<huginn::voice::VoiceDevice> inputDevices();
-    [[nodiscard]] QVector<huginn::voice::VoiceDevice> outputDevices();
+    [[nodiscard]] QVector<huginn::model::VoiceDevice> inputDevices();
+    [[nodiscard]] QVector<huginn::model::VoiceDevice> outputDevices();
     bool selectInputDevice(int index);
     bool selectOutputDevice(int index);
+    void requestVoiceDevices();
+    void setInputDevice(int index);
+    void setOutputDevice(int index);
 
     /// A local microphone check while not publishing media. Levels arrive on
     /// `microphoneLevel` from the audio thread.
@@ -113,6 +116,7 @@ signals:
                         const QVector<huginn::model::ChatMessage>& messages);
     void messageAppended(const huginn::model::ChatMessage& message);
     void draftLoaded(const QString& channelId, const QString& text);
+    void voicePreferencesLoaded(huginn::model::TransmissionMode mode);
     void voiceJoined(const huginn::api::ApiVoiceSession& session);
     void voiceLeft();
     void voiceSignalReceived(const QJsonObject& data);
@@ -120,6 +124,10 @@ signals:
     void voiceSpeakingChanged(const QString& userId, bool speaking);
     void selfVoiceStateChanged(bool muted, bool deafened);
     void microphoneLevel(double level);
+    void voiceAudioSettingsLoaded(const QVector<huginn::model::VoiceDevice>& inputs,
+                                  const QVector<huginn::model::VoiceDevice>& outputs,
+                                  int inputIndex, int outputIndex,
+                                  huginn::model::TransmissionMode mode);
     void resyncRequired();
     void outboxSent(const QString& nonce);
     void errorOccurred(const QString& message);
@@ -138,6 +146,7 @@ private:
     void publishVoiceRoster(const QString& channelId);
     [[nodiscard]] bool canSpeak() const;
     [[nodiscard]] voice::VoiceEngine* voiceEngine();
+    void applySavedDevices();
     void syncCommunity();
     void loadCachedCommunity();
     void saveCommunityToCache();
@@ -166,6 +175,9 @@ private:
     QHash<QString, model::VoiceRoster> voiceRosters_;
     voice::TransmissionMode transmissionMode_ = voice::TransmissionMode::Continuous;
     bool pushToTalkActive_ = false;
+    bool devicesApplied_ = false;
+    int selectedInputIndex_ = -1;
+    int selectedOutputIndex_ = -1;
 };
 
 } // namespace huginn::session

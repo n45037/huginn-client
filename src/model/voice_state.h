@@ -22,6 +22,18 @@
 
 namespace huginn::model {
 
+enum class TransmissionMode {
+    Continuous,
+    VoiceActivity,
+    PushToTalk,
+};
+
+struct VoiceDevice {
+    int index = -1;
+    QString name;
+    QString guid;
+};
+
 /// One member's voice roster record. `channelId` is empty when the member is
 /// not in voice.
 struct VoiceParticipant {
@@ -43,3 +55,6 @@ using VoiceRoster = QVector<VoiceParticipant>;
 
 Q_DECLARE_METATYPE(huginn::model::VoiceParticipant)
 Q_DECLARE_METATYPE(huginn::model::VoiceRoster)
+Q_DECLARE_METATYPE(huginn::model::TransmissionMode)
+Q_DECLARE_METATYPE(huginn::model::VoiceDevice)
+Q_DECLARE_METATYPE(QVector<huginn::model::VoiceDevice>)

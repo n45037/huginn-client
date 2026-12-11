@@ -251,9 +251,50 @@ int main(int argc, char* argv[]) {
     QObject::connect(session, &huginn::session::SessionController::draftLoaded, &window,
                      [&window](const QString&, const QString& text) { window.setDraft(text); });
     QObject::connect(session, &huginn::session::SessionController::errorOccurred, &window,
-                     [&applyState](const QString& message) {
-                         applyState(huginn::model::ConnectionState::Offline, 0, message);
+                     &MainWindow::showError);
+    QObject::connect(session, &huginn::session::SessionController::voicePreferencesLoaded, &window,
+                     &MainWindow::setTransmissionMode);
+    QObject::connect(session, &huginn::session::SessionController::voiceJoined, &window,
+                     [&window](const huginn::api::ApiVoiceSession& joined) {
+                         window.setVoiceChannel(joined.channelId, joined.selfMute, joined.selfDeaf);
                      });
+    QObject::connect(session, &huginn::session::SessionController::voiceLeft, &window,
+                     &MainWindow::clearVoiceChannel);
+    QObject::connect(session, &huginn::session::SessionController::voiceRosterChanged, &window,
+                     &MainWindow::setVoiceRoster);
+    QObject::connect(session, &huginn::session::SessionController::selfVoiceStateChanged, &window,
+                     &MainWindow::setSelfVoiceState);
+    QObject::connect(session, &huginn::session::SessionController::microphoneLevel, &window,
+                     &MainWindow::setMicrophoneLevel);
+    QObject::connect(session, &huginn::session::SessionController::voiceAudioSettingsLoaded,
+                     &window, &MainWindow::openVoiceAudioDialog);
+    QObject::connect(
+        &window, &MainWindow::voiceJoinRequested, session,
+        [session](const QString& channelId) { session->joinVoice(channelId, false, false); });
+    QObject::connect(&window, &MainWindow::voiceLeaveRequested, session,
+                     [session] { session->leaveVoice(); });
+    QObject::connect(&window, &MainWindow::selfMuteRequested, session,
+                     [session](bool muted) { session->setSelfMuted(muted); });
+    QObject::connect(&window, &MainWindow::selfDeafenRequested, session,
+                     [session](bool deafened) { session->setSelfDeafened(deafened); });
+    QObject::connect(&window, &MainWindow::pushToTalkActive, session,
+                     [session](bool active) { session->setPushToTalkActive(active); });
+    QObject::connect(&window, &MainWindow::audioSettingsRequested, session,
+                     [session] { session->requestVoiceDevices(); });
+    QObject::connect(&window, &MainWindow::inputDeviceSelected, session,
+                     [session](int index) { session->setInputDevice(index); });
+    QObject::connect(&window, &MainWindow::outputDeviceSelected, session,
+                     [session](int index) { session->setOutputDevice(index); });
+    QObject::connect(
+        &window, &MainWindow::transmissionModeChanged, session,
+        [session](huginn::model::TransmissionMode mode) { session->setTransmissionMode(mode); });
+    QObject::connect(&window, &MainWindow::microphoneTestRequested, session, [session](bool start) {
+        if (start) {
+            session->startMicrophoneTest();
+        } else {
+            session->stopMicrophoneTest();
+        }
+    });
     window.show();
 
     if (startupProbe) {
