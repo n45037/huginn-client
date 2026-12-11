@@ -134,6 +134,8 @@ huginn::model::CommunityState communityForTest() {
     huginn::model::CommunityMember ben;
     ben.userId = QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FBW");
     ben.displayName = QStringLiteral("Ben");
+    ada.presence = QStringLiteral("online");
+    ben.presence = QStringLiteral("idle");
     community.members = {ada, ben};
     return community;
 }
@@ -329,7 +331,7 @@ void MainWindowTest::connectedShell() {
                 .contains(QStringLiteral("Welcome")));
     QVERIFY(composer->isEnabled());
     QVERIFY(voice->text().contains(QStringLiteral("Lounge")));
-    QCOMPARE(online->text(), QStringLiteral("12 online"));
+    QCOMPARE(online->text(), QStringLiteral("2 online"));
     QCOMPARE(latency->text(), QStringLiteral("43 ms"));
     QCOMPARE(user->text(), QStringLiteral("Ada on Test Nest"));
 

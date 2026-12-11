@@ -667,6 +667,7 @@ void MainWindow::buildStatusBar() {
 }
 
 void MainWindow::setShellState(const huginn::model::ShellState& state) {
+    shellState_ = state;
     using huginn::model::ConnectionState;
 
     state_ = state.connection;
@@ -728,6 +729,15 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
 
 void MainWindow::setCommunity(const huginn::model::CommunityState& community) {
     community_ = community;
+    communityOnlineCount_ = -1;
+    if (!community.members.isEmpty()) {
+        communityOnlineCount_ = static_cast<int>(std::count_if(
+            community.members.cbegin(), community.members.cend(), [](const auto& member) {
+                return member.presence == QStringLiteral("online") ||
+                       member.presence == QStringLiteral("idle") ||
+                       member.presence == QStringLiteral("dnd");
+            }));
+    }
     if (memberModel_ != nullptr) {
         memberModel_->setCommunity(community);
     }
@@ -747,6 +757,9 @@ void MainWindow::setCommunity(const huginn::model::CommunityState& community) {
             renderVoiceStrip();
         }
     }
+    if (shellState_.connection == huginn::model::ConnectionState::Online) {
+        renderStatus(shellState_);
+    }
 }
 
 void MainWindow::renderStatus(const huginn::model::ShellState& state) {
@@ -759,7 +772,8 @@ void MainWindow::renderStatus(const huginn::model::ShellState& state) {
 
     if (state.connection == ConnectionState::Online) {
         userLabel_->setText(tr("%1 on %2").arg(state.userName, state.nestName));
-        onlineLabel_->setText(tr("%n online", nullptr, state.onlineCount));
+        const int online = communityOnlineCount_ >= 0 ? communityOnlineCount_ : state.onlineCount;
+        onlineLabel_->setText(tr("%n online", nullptr, online));
         latencyLabel_->setText(state.latencyMs >= 0 ? tr("%1 ms").arg(state.latencyMs) : QString());
     } else {
         userLabel_->clear();

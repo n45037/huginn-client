@@ -197,6 +197,8 @@ private:
     QHash<QString, huginn::model::VoiceRoster> voiceRosters_;
     huginn::ui::VoiceAudioDialog* voiceAudioDialog_ = nullptr;
     huginn::model::ConnectionState state_ = huginn::model::ConnectionState::Disconnected;
+    huginn::model::ShellState shellState_;
+    int communityOnlineCount_ = -1;
     bool suppressDraftSignal_ = false;
 
 protected:
