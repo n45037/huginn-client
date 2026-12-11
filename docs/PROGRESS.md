@@ -38,11 +38,12 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
   - **Live community.** `member.add`, `member.update`, `member.remove`,
     `role.create`, `role.update`, `role.delete`, and `presence.update` update the
     in-memory community and the SQLite cache; presence is merged and never
-    stored. `MemberListModel` groups owner/online/offline, uses the highest
-    positioned role color, and shows voice channel and mute state. The new third
-    pane toggles from the View menu, a toolbar action, and `Ctrl/Cmd+Shift+M`;
-    visibility and width persist in `QSettings`. Mute moved to
-    `Ctrl/Cmd+Shift+U`.
+    stored. A full sync also prunes cached rooms, channels, members, and roles
+    that disappeared while the client was offline. `MemberListModel` groups
+    owner/online/offline, uses the highest positioned role color, and shows voice
+    channel and mute state. The new third pane toggles from the View menu, a
+    toolbar action, and `Ctrl/Cmd+Shift+M`; visibility and width persist in
+    `QSettings`. Mute moved to `Ctrl/Cmd+Shift+U`.
   - **Voice.** `joinVoice` refreshes a stale community before the first peer, the
     join retries `401` once, and `VoiceEngine::setCanSpeak` attaches or detaches
     the microphone track and re-offers when the effective `SPEAK` changes.
