@@ -193,6 +193,7 @@ private slots:
     void refreshesTokensAndReidentifies();
     void doesNotRefreshRevokedSessions();
     void managesCommunityWithPermissions();
+    void clearsManagementPermissionsOnStop();
 };
 
 void SessionTest::persistsDispatchAndAcknowledges() {
@@ -1004,6 +1005,50 @@ void SessionTest::managesCommunityWithPermissions() {
     QTRY_VERIFY_WITH_TIMEOUT(errors.size() > errorsBefore, 5000);
     QCOMPARE(roomBody, roomsBefore);
     session.stop();
+}
+
+void SessionTest::clearsManagementPermissionsOnStop() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    routeEmptyCommunity(http);
+    bool roomRequested = false;
+    http.route("POST", "/api/v1/nest/rooms", [&roomRequested](const FakeHttpServer::Request&) {
+        roomRequested = true;
+        FakeHttpServer::Response response;
+        response.status = 201;
+        response.body = "{\"id\":\"rm_new\",\"name\":\"Stopped\",\"position\":0}";
+        return response;
+    });
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy community(&session, &huginn::session::SessionController::communityChanged);
+    QSignalSpy errors(&session, &huginn::session::SessionController::errorOccurred);
+    QSignalSpy management(&session,
+                          &huginn::session::SessionController::managementPermissionsChanged);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+
+    gateway.send(fakegateway::dispatchMessage(
+        1, QStringLiteral("member.add"),
+        memberEventData(QString::fromLatin1(fakegateway::kUserId), QStringLiteral("Ada"), true)));
+    QTRY_VERIFY_WITH_TIMEOUT(!management.isEmpty() && management.last().at(0).toBool(), 5000);
+
+    session.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!management.isEmpty() && !management.last().at(0).toBool() &&
+                                 !management.last().at(1).toBool(),
+                             5000);
+
+    const int errorsBefore = errors.size();
+    session.createRoom(QStringLiteral("Stopped"), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(errors.size() > errorsBefore, 5000);
+    QVERIFY(!roomRequested);
 }
 
 QTEST_GUILESS_MAIN(SessionTest)

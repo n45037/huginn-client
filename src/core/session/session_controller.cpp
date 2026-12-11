@@ -341,6 +341,7 @@ void SessionController::start(const api::NestDiscovery& discovery, const api::Au
 
     loadCachedCommunity();
     emit communityChanged(community_);
+    emitManagementPermissions();
     started_ = true;
     gateway_.setAutoAck(false);
     gateway_.start(discovery_, tokens_);
@@ -374,6 +375,7 @@ void SessionController::stop() {
     devicesApplied_ = false;
     selectedInputIndex_ = -1;
     selectedOutputIndex_ = -1;
+    emitManagementPermissions();
 }
 
 void SessionController::scheduleTokenRefresh() {
@@ -1568,11 +1570,11 @@ bool SessionController::hasPermission(quint64 permission) const {
 }
 
 bool SessionController::canManageChannels() const {
-    return hasPermission(kManageChannelsPermission);
+    return started_ && hasPermission(kManageChannelsPermission);
 }
 
 bool SessionController::canManageRoles() const {
-    return hasPermission(kManageRolesPermission);
+    return started_ && hasPermission(kManageRolesPermission);
 }
 
 void SessionController::applyMemberEvent(const QString& event, const QString& userId,

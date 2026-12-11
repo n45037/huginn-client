@@ -256,7 +256,7 @@ int main(int argc, char* argv[]) {
                      [&config] { QDesktopServices::openUrl(QUrl::fromLocalFile(config.dataDir)); });
     QObject::connect(&window, &MainWindow::disconnectRequested, session,
                      [session] { session->stop(); });
-    const auto applyState = [&window, &sessionNestName, &sessionUserName](
+    const auto applyState = [&window, &sessionNestName, &sessionUserName, &communityDialog](
                                 huginn::model::ConnectionState state, int reconnectSeconds = 0,
                                 const QString& error = {}) {
         huginn::model::ShellState shell;
@@ -266,6 +266,11 @@ int main(int argc, char* argv[]) {
         shell.reconnectSeconds = reconnectSeconds;
         shell.errorText = error;
         window.setShellState(shell);
+        if (communityDialog && (state == huginn::model::ConnectionState::Disconnected ||
+                                state == huginn::model::ConnectionState::Offline ||
+                                state == huginn::model::ConnectionState::Incompatible)) {
+            communityDialog->close();
+        }
     };
 
     QObject::connect(connectService, &huginn::model::ConnectionService::connected, &window,
