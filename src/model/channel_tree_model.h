@@ -17,14 +17,16 @@
 #pragma once
 
 #include "model/community_state.h"
+#include "model/voice_state.h"
 
 #include <QAbstractItemModel>
+#include <QHash>
 #include <QModelIndex>
 #include <QVector>
 
 namespace huginn::model {
 
-/// A read-only tree: rooms → channels. Voice participants are a C10 addition.
+/// A read-only tree: rooms → channels → voice participants.
 class ChannelTreeModel final : public QAbstractItemModel {
     Q_OBJECT
 
@@ -38,18 +40,26 @@ public:
         UnreadCountRole,
         MentionedRole,
         NsfwRole,
+        UserIdRole,
+        SelfMuteRole,
+        SelfDeafRole,
+        ServerMuteRole,
+        ServerDeafRole,
+        SpeakingRole,
     };
 
     enum class Kind {
         Room,
         Text,
         Voice,
+        Participant,
         Unknown,
     };
 
     explicit ChannelTreeModel(QObject* parent = nullptr);
 
     void setCommunity(const CommunityState& community);
+    void setVoiceRoster(const QString& channelId, const VoiceRoster& roster);
     [[nodiscard]] QModelIndex indexForChannel(const QString& channelId) const;
 
     [[nodiscard]] QModelIndex index(int row, int column,
@@ -71,13 +81,24 @@ private:
         int unread = 0;
         bool mentioned = false;
         bool nsfw = false;
+        QString userId;
+        bool selfMute = false;
+        bool selfDeaf = false;
+        bool serverMute = false;
+        bool serverDeaf = false;
+        bool speaking = false;
         int parent = -1;
         QVector<int> children;
     };
 
     [[nodiscard]] int nodeId(const QModelIndex& index, bool* ok) const;
     [[nodiscard]] QModelIndex indexForNode(int id, int column = 0) const;
+    void rebuild();
+    void appendParticipants(int channelIndex, const QString& channelId);
+    [[nodiscard]] QString memberName(const QString& userId) const;
 
+    CommunityState community_;
+    QHash<QString, VoiceRoster> rosters_;
     QVector<Node> nodes_;
     QVector<int> roots_;
 };

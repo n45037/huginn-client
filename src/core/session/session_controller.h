@@ -28,6 +28,7 @@
 #include "model/shell_state.h"
 #include "model/voice_state.h"
 
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -115,7 +116,7 @@ signals:
     void voiceJoined(const huginn::api::ApiVoiceSession& session);
     void voiceLeft();
     void voiceSignalReceived(const QJsonObject& data);
-    void voiceRosterChanged(const huginn::model::VoiceRoster& roster);
+    void voiceRosterChanged(const QString& channelId, const huginn::model::VoiceRoster& roster);
     void voiceSpeakingChanged(const QString& userId, bool speaking);
     void selfVoiceStateChanged(bool muted, bool deafened);
     void microphoneLevel(double level);
@@ -133,8 +134,8 @@ private:
     void updateSelfVoiceState(std::optional<bool> mute, std::optional<bool> deafen);
     void applyVoiceGates();
     void seedVoiceRoster(const api::ApiVoiceSession& session);
-    void clearVoiceRoster();
-    void publishVoiceRoster();
+    void clearVoiceRosters();
+    void publishVoiceRoster(const QString& channelId);
     [[nodiscard]] bool canSpeak() const;
     [[nodiscard]] voice::VoiceEngine* voiceEngine();
     void syncCommunity();
@@ -162,7 +163,7 @@ private:
     std::unique_ptr<voice::VoiceEngine> voiceEngine_;
     std::unique_ptr<voice::VoicePeer> voicePeer_;
     std::unique_ptr<voice::MicrophoneTest> microphoneTest_;
-    model::VoiceRoster voiceRoster_;
+    QHash<QString, model::VoiceRoster> voiceRosters_;
     voice::TransmissionMode transmissionMode_ = voice::TransmissionMode::Continuous;
     bool pushToTalkActive_ = false;
 };

@@ -33,11 +33,60 @@ bool channelLess(const CommunityChannel& left, const CommunityChannel& right) {
 ChannelTreeModel::ChannelTreeModel(QObject* parent) : QAbstractItemModel(parent) {}
 
 void ChannelTreeModel::setCommunity(const CommunityState& community) {
+    community_ = community;
+    rebuild();
+}
+
+void ChannelTreeModel::setVoiceRoster(const QString& channelId, const VoiceRoster& roster) {
+    const auto current = rosters_.constFind(channelId);
+    QStringList currentIds;
+    QStringList nextIds;
+    if (current != rosters_.cend()) {
+        for (const auto& participant : *current) {
+            currentIds.append(participant.userId);
+        }
+    }
+    for (const auto& participant : roster) {
+        nextIds.append(participant.userId);
+    }
+    currentIds.sort();
+    nextIds.sort();
+    const bool membershipChanged = current == rosters_.cend() || currentIds != nextIds;
+    rosters_[channelId] = roster;
+    if (membershipChanged) {
+        rebuild();
+        return;
+    }
+
+    const auto roles =
+        QVector<int>{SelfMuteRole, SelfDeafRole, ServerMuteRole, ServerDeafRole, SpeakingRole};
+    for (int index = 0; index < nodes_.size(); ++index) {
+        Node& node = nodes_[index];
+        if (node.kind != Kind::Participant || node.id != channelId) {
+            continue;
+        }
+        const auto participant =
+            std::find_if(roster.cbegin(), roster.cend(), [&node](const auto& candidate) {
+                return candidate.userId == node.userId;
+            });
+        if (participant == roster.cend()) {
+            continue;
+        }
+        node.selfMute = participant->selfMute;
+        node.selfDeaf = participant->selfDeaf;
+        node.serverMute = participant->serverMute;
+        node.serverDeaf = participant->serverDeaf;
+        node.speaking = participant->speaking;
+        emit dataChanged(indexForNode(index, 0), indexForNode(index, 1), roles);
+    }
+}
+
+void ChannelTreeModel::rebuild() {
     beginResetModel();
     nodes_.clear();
     roots_.clear();
 
-    QVector<CommunityRoom> rooms = community.rooms;
+    QVector<CommunityRoom> rooms = community_.rooms;
     std::sort(rooms.begin(), rooms.end(),
               [](const CommunityRoom& left, const CommunityRoom& right) {
                   if (left.position != right.position) {
@@ -56,7 +105,7 @@ void ChannelTreeModel::setCommunity(const CommunityState& community) {
         roots_.append(roomIndex);
 
         QVector<CommunityChannel> channels;
-        for (const auto& channel : community.channels) {
+        for (const auto& channel : community_.channels) {
             if (channel.roomId == room.id) {
                 channels.append(channel);
             }
@@ -82,14 +131,59 @@ void ChannelTreeModel::setCommunity(const CommunityState& community) {
             const int channelIndex = static_cast<int>(nodes_.size());
             nodes_.append(channelNode);
             nodes_[roomIndex].children.append(channelIndex);
+            if (channelNode.kind == Kind::Voice) {
+                appendParticipants(channelIndex, channel.id);
+            }
         }
     }
     endResetModel();
 }
 
+void ChannelTreeModel::appendParticipants(int channelIndex, const QString& channelId) {
+    VoiceRoster roster = rosters_.value(channelId);
+    std::sort(roster.begin(), roster.end(),
+              [this](const VoiceParticipant& left, const VoiceParticipant& right) {
+                  const QString leftName = memberName(left.userId);
+                  const QString rightName = memberName(right.userId);
+                  const int compare = leftName.compare(rightName, Qt::CaseInsensitive);
+                  if (compare != 0) {
+                      return compare < 0;
+                  }
+                  return left.userId < right.userId;
+              });
+    for (const auto& participant : roster) {
+        Node node;
+        node.kind = Kind::Participant;
+        node.id = channelId;
+        node.roomId = nodes_.at(channelIndex).roomId;
+        node.userId = participant.userId;
+        node.name = memberName(participant.userId);
+        node.selfMute = participant.selfMute;
+        node.selfDeaf = participant.selfDeaf;
+        node.serverMute = participant.serverMute;
+        node.serverDeaf = participant.serverDeaf;
+        node.speaking = participant.speaking;
+        node.parent = channelIndex;
+        const int participantIndex = static_cast<int>(nodes_.size());
+        nodes_.append(node);
+        nodes_[channelIndex].children.append(participantIndex);
+    }
+}
+
+QString ChannelTreeModel::memberName(const QString& userId) const {
+    const auto member = std::find_if(
+        community_.members.cbegin(), community_.members.cend(),
+        [&userId](const CommunityMember& candidate) { return candidate.userId == userId; });
+    if (member == community_.members.cend()) {
+        return userId;
+    }
+    return member->nickname.isEmpty() ? member->displayName : member->nickname;
+}
+
 QModelIndex ChannelTreeModel::indexForChannel(const QString& channelId) const {
     for (int index = 0; index < nodes_.size(); ++index) {
-        if (nodes_.at(index).id == channelId && nodes_.at(index).kind != Kind::Room) {
+        if (nodes_.at(index).id == channelId && nodes_.at(index).kind != Kind::Room &&
+            nodes_.at(index).kind != Kind::Participant) {
             return indexForNode(index);
         }
     }
@@ -182,8 +276,9 @@ QVariant ChannelTreeModel::data(const QModelIndex& index, int role) const {
     switch (role) {
     case Qt::DisplayRole:
         if (index.column() == 1) {
-            return node.kind != Kind::Room && node.unread > 0 ? QString::number(node.unread)
-                                                              : QString();
+            return node.kind != Kind::Room && node.kind != Kind::Participant && node.unread > 0
+                       ? QString::number(node.unread)
+                       : QString();
         }
         return node.name;
     case Qt::ToolTipRole:
@@ -207,6 +302,18 @@ QVariant ChannelTreeModel::data(const QModelIndex& index, int role) const {
         return node.mentioned;
     case NsfwRole:
         return node.nsfw;
+    case UserIdRole:
+        return node.userId;
+    case SelfMuteRole:
+        return node.selfMute;
+    case SelfDeafRole:
+        return node.selfDeaf;
+    case ServerMuteRole:
+        return node.serverMute;
+    case ServerDeafRole:
+        return node.serverDeaf;
+    case SpeakingRole:
+        return node.speaking;
     default:
         return {};
     }
@@ -220,10 +327,20 @@ Qt::ItemFlags ChannelTreeModel::flags(const QModelIndex& index) const {
 }
 
 QHash<int, QByteArray> ChannelTreeModel::roleNames() const {
-    return {{NameRole, "name"},           {ChannelIdRole, "channelId"},
-            {RoomIdRole, "roomId"},       {KindRole, "kind"},
-            {TopicRole, "topic"},         {UnreadCountRole, "unreadCount"},
-            {MentionedRole, "mentioned"}, {NsfwRole, "nsfw"}};
+    return {{NameRole, "name"},
+            {ChannelIdRole, "channelId"},
+            {RoomIdRole, "roomId"},
+            {KindRole, "kind"},
+            {TopicRole, "topic"},
+            {UnreadCountRole, "unreadCount"},
+            {MentionedRole, "mentioned"},
+            {NsfwRole, "nsfw"},
+            {UserIdRole, "userId"},
+            {SelfMuteRole, "selfMute"},
+            {SelfDeafRole, "selfDeaf"},
+            {ServerMuteRole, "serverMute"},
+            {ServerDeafRole, "serverDeaf"},
+            {SpeakingRole, "speaking"}};
 }
 
 } // namespace huginn::model

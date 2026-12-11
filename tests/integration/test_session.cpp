@@ -383,7 +383,8 @@ void SessionTest::appliesVoiceStateAndSpeaking() {
     session.joinVoice(QStringLiteral("chn_a"), false, false);
     QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
     QTRY_VERIFY_WITH_TIMEOUT(!roster.isEmpty(), 5000);
-    auto current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    QCOMPARE(roster.constLast().at(0).toString(), QStringLiteral("chn_a"));
+    auto current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(1));
     QCOMPARE(current.size(), 2);
 
     gateway.send(fakegateway::dispatchMessage(
@@ -391,7 +392,7 @@ void SessionTest::appliesVoiceStateAndSpeaking() {
         voiceState(QStringLiteral("usr_b"), QStringLiteral("chn_a"),
                    QStringLiteral("voice-session-0002"), true, false)));
     QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 2, 5000);
-    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(1));
     const auto other = std::find_if(current.cbegin(), current.cend(), [](const auto& value) {
         return value.userId == QStringLiteral("usr_b");
     });
@@ -412,7 +413,7 @@ void SessionTest::appliesVoiceStateAndSpeaking() {
         voiceState(QString::fromLatin1(fakegateway::kUserId), QStringLiteral("chn_a"),
                    QStringLiteral("voice-session-0001"), false, false, true, true)));
     QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 4, 5000);
-    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(1));
     const auto self = std::find_if(current.cbegin(), current.cend(), [](const auto& value) {
         return value.userId == QString::fromLatin1(fakegateway::kUserId);
     });
@@ -424,7 +425,7 @@ void SessionTest::appliesVoiceStateAndSpeaking() {
         fakegateway::dispatchMessage(4, QStringLiteral("voice.state"),
                                      voiceState(QStringLiteral("usr_b"), QString(), QString())));
     QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 5, 5000);
-    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(1));
     QCOMPARE(current.size(), 1);
 
     gateway.send(fakegateway::dispatchMessage(

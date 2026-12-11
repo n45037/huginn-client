@@ -69,7 +69,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
                 } else if (voiceSession_.has_value()) {
                     stopVoicePeer();
                     voiceSession_.reset();
-                    clearVoiceRoster();
+                    clearVoiceRosters();
                     emit voiceLeft();
                 }
             });
@@ -167,7 +167,7 @@ void SessionController::stop() {
     stopMicrophoneTest();
     stopVoicePeer();
     voiceSession_.reset();
-    clearVoiceRoster();
+    clearVoiceRosters();
     gateway_.stop();
     outboxTimer_->stop();
     outboxBusy_ = false;
@@ -412,7 +412,7 @@ void SessionController::leaveVoice() {
                         [](api::ApiError) {});
     stopVoicePeer();
     voiceSession_.reset();
-    clearVoiceRoster();
+    clearVoiceRosters();
     emit voiceLeft();
 }
 
@@ -639,86 +639,96 @@ void SessionController::applyVoiceState(const QJsonObject& data) {
     if (userId.isEmpty()) {
         return;
     }
+    const QString sessionId = data.value(QStringLiteral("voice_session_id")).toString();
     const bool isSelf = userId == tokens_.userId;
+    bool selfChanged = false;
     if (isSelf && voiceSession_.has_value()) {
-        const QString sessionId = data.value(QStringLiteral("voice_session_id")).toString();
-        if (channelId.isEmpty() ||
+        if (channelId.isEmpty() || channelId != voiceSession_->channelId ||
             (!sessionId.isEmpty() && sessionId != voiceSession_->sessionId)) {
             stopVoicePeer();
             voiceSession_.reset();
-            clearVoiceRoster();
+            clearVoiceRosters();
             emit voiceLeft();
             return;
         }
-        const bool selfChanged =
-            voiceSession_->selfMute != data.value(QStringLiteral("self_mute")).toBool() ||
-            voiceSession_->selfDeaf != data.value(QStringLiteral("self_deaf")).toBool();
+        selfChanged = voiceSession_->selfMute != data.value(QStringLiteral("self_mute")).toBool() ||
+                      voiceSession_->selfDeaf != data.value(QStringLiteral("self_deaf")).toBool();
         voiceSession_->selfMute = data.value(QStringLiteral("self_mute")).toBool();
         voiceSession_->selfDeaf = data.value(QStringLiteral("self_deaf")).toBool();
         voiceSession_->serverMute = data.value(QStringLiteral("server_mute")).toBool();
         voiceSession_->serverDeaf = data.value(QStringLiteral("server_deaf")).toBool();
         applyVoiceGates();
+    }
+
+    if (channelId.isEmpty()) {
+        QString removedChannel;
+        for (auto it = voiceRosters_.begin(); it != voiceRosters_.end(); ++it) {
+            auto& roster = it.value();
+            const auto existing =
+                std::find_if(roster.begin(), roster.end(), [&userId](const auto& participant) {
+                    return participant.userId == userId;
+                });
+            if (existing != roster.end()) {
+                roster.erase(existing);
+                removedChannel = it.key();
+            }
+        }
+        if (!removedChannel.isEmpty()) {
+            publishVoiceRoster(removedChannel);
+        }
         if (selfChanged) {
             emit selfVoiceStateChanged(voiceSession_->selfMute, voiceSession_->selfDeaf);
         }
-    }
-
-    if (channelId.isEmpty() || !voiceSession_.has_value() ||
-        channelId != voiceSession_->channelId) {
-        voiceRoster_.erase(std::remove_if(voiceRoster_.begin(), voiceRoster_.end(),
-                                          [&userId](const model::VoiceParticipant& participant) {
-                                              return participant.userId == userId;
-                                          }),
-                           voiceRoster_.end());
-        publishVoiceRoster();
         return;
     }
 
-    auto existing = std::find_if(voiceRoster_.begin(), voiceRoster_.end(),
+    auto& roster = voiceRosters_[channelId];
+    auto existing = std::find_if(roster.begin(), roster.end(),
                                  [&userId](const model::VoiceParticipant& participant) {
                                      return participant.userId == userId;
                                  });
     model::VoiceParticipant participant;
-    if (existing != voiceRoster_.end()) {
+    if (existing != roster.end()) {
         participant = *existing;
     }
     participant.channelId = channelId;
     participant.userId = userId;
-    participant.sessionId = data.value(QStringLiteral("voice_session_id")).toString();
+    participant.sessionId = sessionId;
     participant.selfMute = data.value(QStringLiteral("self_mute")).toBool();
     participant.selfDeaf = data.value(QStringLiteral("self_deaf")).toBool();
     participant.serverMute = data.value(QStringLiteral("server_mute")).toBool();
     participant.serverDeaf = data.value(QStringLiteral("server_deaf")).toBool();
     participant.selfVideo = data.value(QStringLiteral("self_video")).toBool();
     participant.selfStream = data.value(QStringLiteral("self_stream")).toBool();
-    if (existing == voiceRoster_.end()) {
-        voiceRoster_.append(std::move(participant));
+    if (existing == roster.end()) {
+        roster.append(std::move(participant));
     } else {
         *existing = std::move(participant);
     }
-    publishVoiceRoster();
+    publishVoiceRoster(channelId);
+    if (selfChanged) {
+        emit selfVoiceStateChanged(voiceSession_->selfMute, voiceSession_->selfDeaf);
+    }
 }
 
 void SessionController::applyVoiceSpeaking(const QJsonObject& data) {
-    if (!voiceSession_.has_value()) {
-        return;
-    }
-    if (data.value(QStringLiteral("channel_id")).toString() != voiceSession_->channelId) {
-        return;
-    }
+    const QString channelId = data.value(QStringLiteral("channel_id")).toString();
     const QString userId = data.value(QStringLiteral("user_id")).toString();
     const bool speaking = data.value(QStringLiteral("speaking")).toBool();
-    if (userId.isEmpty()) {
+    if (channelId.isEmpty() || userId.isEmpty()) {
         return;
     }
-    for (auto& participant : voiceRoster_) {
-        if (participant.userId == userId) {
-            participant.speaking = speaking;
-            break;
+    if (voiceRosters_.contains(channelId)) {
+        auto& roster = voiceRosters_[channelId];
+        for (auto& participant : roster) {
+            if (participant.userId == userId) {
+                participant.speaking = speaking;
+                break;
+            }
         }
+        publishVoiceRoster(channelId);
     }
     emit voiceSpeakingChanged(userId, speaking);
-    publishVoiceRoster();
 }
 
 void SessionController::updateSelfVoiceState(std::optional<bool> mute, std::optional<bool> deafen) {
@@ -734,13 +744,14 @@ void SessionController::updateSelfVoiceState(std::optional<bool> mute, std::opti
     voiceSession_->selfDeaf = newDeaf;
     applyVoiceGates();
     emit selfVoiceStateChanged(newMute, newDeaf);
-    for (auto& participant : voiceRoster_) {
+    auto& roster = voiceRosters_[voiceSession_->channelId];
+    for (auto& participant : roster) {
         if (participant.userId == tokens_.userId) {
             participant.selfMute = newMute;
             participant.selfDeaf = newDeaf;
         }
     }
-    publishVoiceRoster();
+    publishVoiceRoster(voiceSession_->channelId);
 
     nestApi_.updateVoice(
         discovery_.apiBaseUrl, tokens_.accessToken, voiceSession_->channelId, mute, deafen,
@@ -768,10 +779,11 @@ void SessionController::updateSelfVoiceState(std::optional<bool> mute, std::opti
 }
 
 void SessionController::seedVoiceRoster(const api::ApiVoiceSession& session) {
-    voiceRoster_.clear();
+    voiceRosters_.clear();
+    auto& roster = voiceRosters_[session.channelId];
     for (const auto& item : session.participants) {
         model::VoiceParticipant participant;
-        participant.channelId = item.channelId;
+        participant.channelId = item.channelId.isEmpty() ? session.channelId : item.channelId;
         participant.userId = item.userId;
         participant.sessionId = item.sessionId;
         participant.selfMute = item.selfMute;
@@ -780,21 +792,24 @@ void SessionController::seedVoiceRoster(const api::ApiVoiceSession& session) {
         participant.serverDeaf = item.serverDeaf;
         participant.selfVideo = item.selfVideo;
         participant.selfStream = item.selfStream;
-        voiceRoster_.append(std::move(participant));
+        roster.append(std::move(participant));
     }
-    publishVoiceRoster();
+    publishVoiceRoster(session.channelId);
 }
 
-void SessionController::clearVoiceRoster() {
-    if (voiceRoster_.isEmpty()) {
+void SessionController::clearVoiceRosters() {
+    if (voiceRosters_.isEmpty()) {
         return;
     }
-    voiceRoster_.clear();
-    publishVoiceRoster();
+    const auto channels = voiceRosters_.keys();
+    voiceRosters_.clear();
+    for (const auto& channelId : channels) {
+        emit voiceRosterChanged(channelId, {});
+    }
 }
 
-void SessionController::publishVoiceRoster() {
-    emit voiceRosterChanged(voiceRoster_);
+void SessionController::publishVoiceRoster(const QString& channelId) {
+    emit voiceRosterChanged(channelId, voiceRosters_.value(channelId));
 }
 
 bool SessionController::canSpeak() const {

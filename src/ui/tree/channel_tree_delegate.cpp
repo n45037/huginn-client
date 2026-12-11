@@ -27,6 +27,8 @@ namespace {
 
 constexpr int kRowHeight = 24;
 constexpr int kTwoLineHeight = 38;
+constexpr int kParticipantHeight = 22;
+constexpr int kSpeakingDot = 7;
 
 QFont roomFont(const QFont& base) {
     QFont font = base;
@@ -70,6 +72,55 @@ void ChannelTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
         return;
     }
 
+    if (kind == ChannelTreeModel::Kind::Participant) {
+        const bool speaking = index.data(ChannelTreeModel::SpeakingRole).toBool();
+        const bool muted = index.data(ChannelTreeModel::SelfMuteRole).toBool() ||
+                           index.data(ChannelTreeModel::ServerMuteRole).toBool();
+        const bool deafened = index.data(ChannelTreeModel::SelfDeafRole).toBool() ||
+                              index.data(ChannelTreeModel::ServerDeafRole).toBool();
+        QColor dot = palette.color(QPalette::PlaceholderText);
+        dot.setAlpha(90);
+        if (speaking) {
+            dot = QColor(QStringLiteral("#3fa34d"));
+        } else if (muted || deafened) {
+            dot = palette.color(QPalette::PlaceholderText);
+            dot.setAlpha(180);
+        }
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(dot);
+        const int dotTop = content.center().y() - kSpeakingDot / 2;
+        painter->drawEllipse(QRect(content.left(), dotTop, kSpeakingDot, kSpeakingDot));
+
+        QFont nameFont = option.font;
+        if (speaking) {
+            nameFont.setBold(true);
+        }
+        painter->setFont(nameFont);
+        painter->setPen(speaking ? QColor(QStringLiteral("#3fa34d")) : textColor);
+        const QString name = index.data(ChannelTreeModel::NameRole).toString();
+        const int textLeft = content.left() + kSpeakingDot + 7;
+        const int badgeWidth = (muted || deafened) ? 76 : 0;
+        const QRect nameRect(textLeft, content.top(),
+                             content.width() - (textLeft - content.left()) - badgeWidth,
+                             content.height());
+        painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
+                          option.fontMetrics.elidedText(name, Qt::ElideRight, nameRect.width()));
+
+        if (muted || deafened) {
+            QFont badgeFont = option.font;
+            badgeFont.setPointSize(qMax(7, option.font.pointSize() - 2));
+            painter->setFont(badgeFont);
+            painter->setPen(secondary);
+            QString badge = muted ? tr("muted") : QString();
+            if (deafened) {
+                badge = badge.isEmpty() ? tr("deaf") : badge + QStringLiteral(" · ") + tr("deaf");
+            }
+            painter->drawText(content, Qt::AlignRight | Qt::AlignVCenter, badge);
+        }
+        painter->restore();
+        return;
+    }
+
     int textLeft = content.left();
     if (kind != ChannelTreeModel::Kind::Room) {
         const QIcon icon = QApplication::style()->standardIcon(
@@ -108,6 +159,11 @@ void ChannelTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
 QSize ChannelTreeDelegate::sizeHint(const QStyleOptionViewItem& option,
                                     const QModelIndex& index) const {
     using huginn::model::ChannelTreeModel;
+    const auto kind =
+        static_cast<ChannelTreeModel::Kind>(index.data(ChannelTreeModel::KindRole).toInt());
+    if (kind == ChannelTreeModel::Kind::Participant) {
+        return {option.rect.width(), kParticipantHeight};
+    }
     const QString topic = index.data(ChannelTreeModel::TopicRole).toString();
     return {option.rect.width(), topic.isEmpty() ? kRowHeight : kTwoLineHeight};
 }

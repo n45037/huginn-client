@@ -16,6 +16,7 @@
 
 #include "model/channel_tree_model.h"
 
+#include <QSignalSpy>
 #include <QTest>
 
 using huginn::model::ChannelTreeModel;
@@ -51,6 +52,11 @@ CommunityState sample() {
     unknown.type = QStringLiteral("stage");
     unknown.position = 2;
     state.channels = {voice, text, unknown};
+    state.members = {
+        {QStringLiteral("usr_a"), QStringLiteral("Ada"), {}, {}, false},
+        {QStringLiteral("usr_b"), QStringLiteral("Ben"), {}, {}, false},
+        {QStringLiteral("usr_c"), QStringLiteral("Cy"), {}, {}, false},
+    };
     return state;
 }
 
@@ -63,6 +69,10 @@ private slots:
     void buildsRoomsInPositionOrder();
     void exposesChannelRoles();
     void mapsChannelIds();
+    void addsParticipantsToVoiceChannels();
+    void updatesSpeakingWithoutReset();
+    void rebuildsOnMembershipChange();
+    void keepsRosterAcrossCommunityReset();
 };
 
 void ChannelTreeModelTest::buildsRoomsInPositionOrder() {
@@ -101,6 +111,93 @@ void ChannelTreeModelTest::mapsChannelIds() {
     QVERIFY(index.isValid());
     QCOMPARE(index.data(ChannelTreeModel::NameRole).toString(), QStringLiteral("Lounge"));
     QVERIFY(!model.indexForChannel(QStringLiteral("missing")).isValid());
+}
+
+void ChannelTreeModelTest::addsParticipantsToVoiceChannels() {
+    ChannelTreeModel model;
+    model.setCommunity(sample());
+    huginn::model::VoiceRoster roster;
+    huginn::model::VoiceParticipant ben;
+    ben.channelId = QStringLiteral("chn_voice");
+    ben.userId = QStringLiteral("usr_b");
+    ben.selfMute = true;
+    huginn::model::VoiceParticipant ada;
+    ada.channelId = QStringLiteral("chn_voice");
+    ada.userId = QStringLiteral("usr_a");
+    ada.speaking = true;
+    roster = {ben, ada};
+    model.setVoiceRoster(QStringLiteral("chn_voice"), roster);
+
+    const QModelIndex voice = model.indexForChannel(QStringLiteral("chn_voice"));
+    QVERIFY(voice.isValid());
+    QCOMPARE(voice.data(ChannelTreeModel::KindRole).toInt(),
+             static_cast<int>(ChannelTreeModel::Kind::Voice));
+    QCOMPARE(model.rowCount(voice), 2);
+    const QModelIndex first = model.index(0, 0, voice);
+    const QModelIndex second = model.index(1, 0, voice);
+    QCOMPARE(first.data(ChannelTreeModel::NameRole).toString(), QStringLiteral("Ada"));
+    QCOMPARE(second.data(ChannelTreeModel::NameRole).toString(), QStringLiteral("Ben"));
+    QVERIFY(first.data(ChannelTreeModel::SpeakingRole).toBool());
+    QVERIFY(second.data(ChannelTreeModel::SelfMuteRole).toBool());
+    QCOMPARE(first.data(ChannelTreeModel::UserIdRole).toString(), QStringLiteral("usr_a"));
+    QCOMPARE(first.data(ChannelTreeModel::ChannelIdRole).toString(), QStringLiteral("chn_voice"));
+    QCOMPARE(static_cast<ChannelTreeModel::Kind>(first.data(ChannelTreeModel::KindRole).toInt()),
+             ChannelTreeModel::Kind::Participant);
+}
+
+void ChannelTreeModelTest::updatesSpeakingWithoutReset() {
+    ChannelTreeModel model;
+    model.setCommunity(sample());
+    huginn::model::VoiceParticipant ada;
+    ada.channelId = QStringLiteral("chn_voice");
+    ada.userId = QStringLiteral("usr_a");
+    huginn::model::VoiceParticipant ben;
+    ben.channelId = QStringLiteral("chn_voice");
+    ben.userId = QStringLiteral("usr_b");
+    model.setVoiceRoster(QStringLiteral("chn_voice"), {ada, ben});
+
+    QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+    QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
+    ada.speaking = true;
+    ben.serverMute = true;
+    model.setVoiceRoster(QStringLiteral("chn_voice"), {ada, ben});
+    QCOMPARE(resets.count(), 0);
+    QVERIFY(changes.count() >= 2);
+    const QModelIndex voice = model.indexForChannel(QStringLiteral("chn_voice"));
+    QVERIFY(model.index(0, 0, voice).data(ChannelTreeModel::SpeakingRole).toBool());
+    QVERIFY(model.index(1, 0, voice).data(ChannelTreeModel::ServerMuteRole).toBool());
+}
+
+void ChannelTreeModelTest::rebuildsOnMembershipChange() {
+    ChannelTreeModel model;
+    model.setCommunity(sample());
+    huginn::model::VoiceParticipant ada;
+    ada.channelId = QStringLiteral("chn_voice");
+    ada.userId = QStringLiteral("usr_a");
+    model.setVoiceRoster(QStringLiteral("chn_voice"), {ada});
+
+    QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+    huginn::model::VoiceParticipant cy;
+    cy.channelId = QStringLiteral("chn_voice");
+    cy.userId = QStringLiteral("usr_c");
+    model.setVoiceRoster(QStringLiteral("chn_voice"), {ada, cy});
+    QCOMPARE(resets.count(), 1);
+    const QModelIndex voice = model.indexForChannel(QStringLiteral("chn_voice"));
+    QCOMPARE(model.rowCount(voice), 2);
+}
+
+void ChannelTreeModelTest::keepsRosterAcrossCommunityReset() {
+    ChannelTreeModel model;
+    model.setCommunity(sample());
+    huginn::model::VoiceParticipant ada;
+    ada.channelId = QStringLiteral("chn_voice");
+    ada.userId = QStringLiteral("usr_a");
+    ada.selfDeaf = true;
+    model.setVoiceRoster(QStringLiteral("chn_voice"), {ada});
+    model.setCommunity(sample());
+    const QModelIndex voice = model.indexForChannel(QStringLiteral("chn_voice"));
+    QCOMPARE(model.rowCount(voice), 1);
+    QVERIFY(model.index(0, 0, voice).data(ChannelTreeModel::SelfDeafRole).toBool());
 }
 
 QTEST_GUILESS_MAIN(ChannelTreeModelTest)
