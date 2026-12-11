@@ -757,8 +757,10 @@ void MainWindow::setCommunity(const huginn::model::CommunityState& community) {
             renderVoiceStrip();
         }
     }
-    if (shellState_.connection == huginn::model::ConnectionState::Online) {
-        renderStatus(shellState_);
+    if (onlineLabel_ != nullptr &&
+        shellState_.connection == huginn::model::ConnectionState::Online &&
+        communityOnlineCount_ >= 0) {
+        onlineLabel_->setText(tr("%n online", nullptr, communityOnlineCount_));
     }
 }
 
