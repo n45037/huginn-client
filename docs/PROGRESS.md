@@ -1,19 +1,19 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (post-C14 heartbeat and bookmark fixes)
+Updated: 2026-12-11 by OpenCode (heartbeat, bookmark, and Windows packaging fixes)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — post-C14 bookmark lifetime fix: the local cache
-  is now reopened on demand for bookmark reads and removals, so saved nests stay
-  visible after a disconnect or an app restart without a connection.
-- **Previous session:** 2026-12-11 — post-C14 gateway heartbeat fix: the client
-  now answers every server `HEARTBEAT` with the durable acknowledged sequence
-  and paces client heartbeat frames at least one second apart. An idle
-  connection no longer gets closed with `4008`/`4009` and reconnected.
-- **Earlier session:** 2026-12-11 — C14 client guide and release readiness: the
-  guide and implementation map now describe the C++/Qt client, ADR 0009 is
-  accepted, and the 0.1.0 checklist is complete.
+- **Last session:** 2026-12-11 — post-C14 Windows packaging fix: the package now
+  copies vcpkg's dynamic runtime DLLs into the Windows archive. The previous
+  archive omitted `libsodium.dll` and the WebRTC dependencies, so the staged exe
+  could not start and packaging exited 127.
+- **Previous session:** 2026-12-11 — post-C14 bookmark lifetime fix: the local
+  cache is reopened on demand for bookmark reads and removals, so saved nests
+  stay visible after a disconnect or an app restart without a connection.
+- **Earlier sessions:** 2026-12-11 — post-C14 gateway heartbeat fix; C14 client
+  guide and release readiness. The C++/Qt guide, ADR 0009, and the 0.1.0
+  checklist are complete.
 - **Current chunk:** C14 — Client guide and release readiness. **Status:
   complete. This is the last planned chunk.** The heartbeat fix is a post-C14
   bug fix, not a new chunk.
@@ -21,6 +21,12 @@ Updated: 2026-12-11 by OpenCode (post-C14 heartbeat and bookmark fixes)
   create and push `v0.1.0` as a human release action; the tag workflow drafts
   the release. Do not tag from an unattended session.
 - **Next:** 0.1.0 release review and tag.
+- **Windows package:** release run `48787286972` is green on all three
+  platforms. The Windows artifact is
+  `huginn-client-0.1.0-windows-x86_64.zip`, 61 MB, 85 files, SHA-256
+  `6d935d83f449088443446795abdb83ef3315adb4527c30c46826d1e4b7436da6`. It
+  includes the vcpkg runtime DLLs, Qt DLLs/plugins, `vc_redist.x64.exe`, and the
+  voice-enabled release binary; the staged `--version` check passed.
 - **Bookmark fix:** `SessionController::ensureCacheOpen()` reopens
   `cache.sqlite` for local-only bookmark reads and removals. Previously
   `stop()` closed the database and `requestBookmarks()` returned an empty list,
@@ -669,6 +675,20 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | complete | `6204141` |
 
 ## Session log (newest first)
+
+### 2026-12-11 — Windows release package runtime DLLs
+- Fixed `scripts/package.sh` to copy `build-release/*.dll` into the Windows
+  stage. The dynamic `x64-windows` triplet leaves `libsodium.dll`,
+  `tomlplusplus-3.dll`, `opus.dll`, `srtp2.dll`, OpenSSL, and Abseil DLLs next
+  to the build binary; the previous package copied only the exe and Qt files.
+- Added a clear failure if the staged `huginn-client.exe --version` does not
+  start.
+- Release run `48787286972` is green on macOS, Linux, and Windows. The Windows
+  job completed in 1h6m, including WebRTC, and uploaded a 61 MB archive with 85
+  files. SHA-256:
+  `6d935d83f449088443446795abdb83ef3315adb4527c30c46826d1e4b7436da6`.
+- The archive was downloaded and checked locally; it carries both the heartbeat
+  and bookmark fixes and the voice-enabled release build.
 
 ### 2026-12-11 — Bookmarks survive disconnect
 - Fixed `SessionController::requestBookmarks()` and `removeBookmark()` to reopen
