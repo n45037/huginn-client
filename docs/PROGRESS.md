@@ -566,7 +566,7 @@ ctest --test-dir build/voice --output-on-failure
 | C07 Local store and session controller | complete | C07 commit |
 | C08 Channel tree and community state | complete | C08 commit |
 | C09 Chat view and composer | complete | C09 commit |
-| C10 Voice engine | complete | pending docs commit |
+| C10 Voice engine | complete | `16fa4c9` |
 | C11 Voice user experience | not started | — |
 | C12 Settings, notifications, bookmarks | not started | — |
 | C13 Performance, polish, packaging | not started | — |
