@@ -89,8 +89,8 @@ Read first: `AGENTS.md`, `docs/PLAN.md` section 10, `docs/PROGRESS.md`,
 - `test_main_window` covers join/leave intents, mute/deafen toggles, the strip,
   participant rows, PTT visibility, and the audio-settings intent.
 - `test_voice_audio_dialog` covers device population, device and mode changes,
-  the microphone-test signal, the level meter, in-voice disabling, and missing
-  devices.
+  the microphone-test signal, the level meter, in-voice disabling, missing
+  devices, and the `voice-audio-dark.png` baseline.
 - `test_session` covers multi-channel rosters, speaking in a non-active channel,
   and loading/saving the transmission-mode setting.
 - `make check` and `make voice-check`: 21/21 in both builds.

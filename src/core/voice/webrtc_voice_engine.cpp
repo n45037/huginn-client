@@ -629,7 +629,8 @@ private:
             callback = levelCallback_;
         }
         if (callback && nowMs - lastLevelMs_.exchange(nowMs) >= 50) {
-            callback(level);
+            const bool gated = muted_.load() || deafened_.load() || serverMute_.load();
+            callback(gated ? 0.0 : level);
         }
         if (mode_.load() == TransmissionMode::VoiceActivity) {
             if (level > 0.015) {

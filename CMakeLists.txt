@@ -215,6 +215,9 @@ if(HUGINN_BUILD_TESTS)
     add_executable(test_voice_audio_dialog tests/widgets/test_voice_audio_dialog.cpp)
     target_link_libraries(test_voice_audio_dialog PRIVATE huginn-ui huginn-core Qt6::Test
                               huginn-warnings)
+    target_compile_definitions(test_voice_audio_dialog PRIVATE
+        HUGINN_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/widgets"
+    )
     add_test(NAME test_voice_audio_dialog COMMAND test_voice_audio_dialog)
     set_tests_properties(test_voice_audio_dialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"

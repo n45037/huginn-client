@@ -720,6 +720,7 @@ void MainWindow::setVoiceChannel(const QString& channelId, bool muted, bool deaf
         const auto index = channelModel_->indexForChannel(channelId);
         if (index.isValid()) {
             channelTree_->expand(index.parent());
+            channelTree_->expand(index);
             const QSignalBlocker blocker(channelTree_);
             channelTree_->setCurrentIndex(index);
         }
@@ -744,8 +745,14 @@ void MainWindow::setVoiceRoster(const QString& channelId,
                                 const huginn::model::VoiceRoster& roster) {
     voiceRosters_[channelId] = roster;
     if (channelModel_ != nullptr) {
+        const auto before = channelModel_->indexForChannel(channelId);
+        const int previousCount = before.isValid() ? channelModel_->rowCount(before) : -1;
         channelModel_->setVoiceRoster(channelId, roster);
-        channelTree_->expandAll();
+        const auto after = channelModel_->indexForChannel(channelId);
+        const int currentCount = after.isValid() ? channelModel_->rowCount(after) : -1;
+        if (previousCount != currentCount) {
+            channelTree_->expandAll();
+        }
     }
     if (channelId == voiceChannelId_) {
         voiceParticipantCount_ = roster.size();
@@ -780,6 +787,9 @@ void MainWindow::openVoiceAudioDialog(const QVector<huginn::model::VoiceDevice>&
                                       const QVector<huginn::model::VoiceDevice>& outputs,
                                       int inputIndex, int outputIndex,
                                       huginn::model::TransmissionMode mode) {
+    if (voiceAudioDialog_ != nullptr) {
+        return;
+    }
     setTransmissionMode(mode);
     huginn::ui::VoiceAudioDialog dialog(inputs, outputs, inputIndex, outputIndex, mode,
                                         !voiceChannelId_.isEmpty(), this);
@@ -868,6 +878,9 @@ void MainWindow::submitComposer() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::WindowDeactivate && pushToTalkActive_) {
+        setPushToTalk(false);
+    }
     if (watched == composer_ && event->type() == QEvent::KeyPress) {
         auto* key = static_cast<QKeyEvent*>(event);
         if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&

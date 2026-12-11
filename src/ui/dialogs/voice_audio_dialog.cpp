@@ -53,7 +53,11 @@ VoiceAudioDialog::VoiceAudioDialog(QVector<huginn::model::VoiceDevice> inputs,
     title->setObjectName(QStringLiteral("voiceAudioTitle"));
     QFont titleFont = title->font();
     titleFont.setBold(true);
-    titleFont.setPointSize(titleFont.pointSize() + 2);
+    if (titleFont.pixelSize() > 0) {
+        titleFont.setPixelSize(titleFont.pixelSize() + 4);
+    } else {
+        titleFont.setPointSize(qMax(10, titleFont.pointSize() + 2));
+    }
     title->setFont(titleFont);
     layout->addWidget(title);
 
