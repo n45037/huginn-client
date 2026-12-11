@@ -212,7 +212,10 @@ SessionController::SessionController(QString dataDir, QObject* parent)
     tokenRefreshTimer_->setSingleShot(true);
     connect(tokenRefreshTimer_, &QTimer::timeout, this, [this] {
         refreshTokens([this](bool refreshed) {
-            if (!refreshed && started_ && tokens_.refreshToken.size() >= 16) {
+            const bool refreshUsable =
+                !tokens_.refreshExpiresAt.isValid() ||
+                tokens_.refreshExpiresAt.toUTC() > QDateTime::currentDateTimeUtc();
+            if (!refreshed && started_ && refreshUsable && tokens_.refreshToken.size() >= 16) {
                 tokenRefreshTimer_->start(60000);
             }
         });
@@ -427,7 +430,11 @@ void SessionController::refreshTokens(std::function<void(bool)> done) {
                         ? QStringLiteral("The session could not be renewed. Reconnect to continue.")
                         : error.message;
                 emit errorOccurred(message);
-                if (!tokenRefreshTimer_->isActive() && tokens_.refreshToken.size() >= 16) {
+                const bool refreshUsable =
+                    !tokens_.refreshExpiresAt.isValid() ||
+                    tokens_.refreshExpiresAt.toUTC() > QDateTime::currentDateTimeUtc();
+                if (!tokenRefreshTimer_->isActive() && refreshUsable &&
+                    tokens_.refreshToken.size() >= 16) {
                     tokenRefreshTimer_->start(60000);
                 }
             }
