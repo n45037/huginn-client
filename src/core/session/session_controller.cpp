@@ -29,6 +29,8 @@ namespace {
 
 constexpr int kOutboxBaseDelayMs = 1000;
 constexpr int kOutboxMaximumDelayMs = 60000;
+constexpr quint64 kManageChannelsPermission = 1ULL << 3;
+constexpr quint64 kManageRolesPermission = 1ULL << 4;
 constexpr quint64 kSpeakPermission = 1ULL << 8;
 constexpr quint64 kAdministratorPermission = 1ULL << 11;
 constexpr const char* kVoiceTransmissionSetting = "voice.transmission_mode";
@@ -85,16 +87,119 @@ QUrl endpoint(const QUrl& base, const QString& path) {
     return url;
 }
 
+model::CommunityMember memberFromJson(const QJsonObject& data) {
+    model::CommunityMember member;
+    const QJsonObject user = data.value(QStringLiteral("user")).toObject();
+    member.userId = user.isEmpty() ? data.value(QStringLiteral("user_id")).toString()
+                                   : user.value(QStringLiteral("id")).toString();
+    member.displayName = user.isEmpty() ? data.value(QStringLiteral("display_name")).toString()
+                                        : user.value(QStringLiteral("display_name")).toString();
+    member.nickname = data.value(QStringLiteral("nickname")).toString();
+    const QJsonArray roles = data.value(QStringLiteral("roles")).toArray();
+    for (const auto& role : roles) {
+        if (role.isString()) {
+            member.roleIds.append(role.toString());
+        }
+    }
+    member.owner = data.value(QStringLiteral("is_owner")).toBool();
+    const QString presence = data.value(QStringLiteral("presence")).toString();
+    if (!presence.isEmpty()) {
+        member.presence = presence;
+    }
+    return member;
+}
+
+model::CommunityRole roleFromJson(const QJsonObject& data) {
+    model::CommunityRole role;
+    role.id = data.value(QStringLiteral("id")).toString();
+    role.name = data.value(QStringLiteral("name")).toString();
+    role.color = data.value(QStringLiteral("color")).toString();
+    const QJsonValue permissions = data.value(QStringLiteral("permissions"));
+    role.permissions = permissions.isString() ? permissions.toString().toULongLong()
+                                              : static_cast<quint64>(permissions.toDouble());
+    role.position = data.value(QStringLiteral("position")).toInt();
+    role.hoist = data.value(QStringLiteral("hoist")).toBool();
+    role.mentionable = data.value(QStringLiteral("mentionable")).toBool();
+    role.isDefault = data.value(QStringLiteral("is_default")).toBool();
+    return role;
+}
+
+QJsonObject memberToJson(const model::CommunityMember& member, bool includePresence = false) {
+    QJsonObject user;
+    user[QStringLiteral("id")] = member.userId;
+    user[QStringLiteral("display_name")] = member.displayName;
+    QJsonObject object;
+    object[QStringLiteral("user")] = user;
+    object[QStringLiteral("nickname")] =
+        member.nickname.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(member.nickname);
+    object[QStringLiteral("roles")] = QJsonArray::fromStringList(member.roleIds);
+    object[QStringLiteral("is_owner")] = member.owner;
+    if (includePresence) {
+        object[QStringLiteral("presence")] = member.presence;
+    }
+    return object;
+}
+
+QJsonObject roleToJson(const model::CommunityRole& role) {
+    QJsonObject object;
+    object[QStringLiteral("id")] = role.id;
+    object[QStringLiteral("name")] = role.name;
+    object[QStringLiteral("color")] =
+        role.color.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(role.color);
+    object[QStringLiteral("permissions")] = QString::number(role.permissions);
+    object[QStringLiteral("position")] = role.position;
+    object[QStringLiteral("hoist")] = role.hoist;
+    object[QStringLiteral("mentionable")] = role.mentionable;
+    object[QStringLiteral("is_default")] = role.isDefault;
+    return object;
+}
+
+QJsonObject roomToJson(const api::ApiRoom& room) {
+    QJsonObject object;
+    object[QStringLiteral("id")] = room.id;
+    object[QStringLiteral("name")] = room.name;
+    object[QStringLiteral("position")] = room.position;
+    return object;
+}
+
+QJsonObject channelToJson(const api::ApiChannel& channel) {
+    QJsonObject object;
+    object[QStringLiteral("id")] = channel.id;
+    object[QStringLiteral("room_id")] = channel.roomId;
+    object[QStringLiteral("type")] = channel.type;
+    object[QStringLiteral("name")] = channel.name;
+    object[QStringLiteral("topic")] = channel.topic;
+    object[QStringLiteral("position")] = channel.position;
+    object[QStringLiteral("nsfw")] = channel.nsfw;
+    object[QStringLiteral("slowmode_seconds")] = channel.slowmodeSeconds;
+    return object;
+}
+
+QJsonObject roleToJson(const api::ApiRole& role) {
+    QJsonObject object;
+    object[QStringLiteral("id")] = role.id;
+    object[QStringLiteral("name")] = role.name;
+    object[QStringLiteral("color")] =
+        role.color.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(role.color);
+    object[QStringLiteral("permissions")] = QString::number(role.permissions);
+    object[QStringLiteral("position")] = role.position;
+    object[QStringLiteral("hoist")] = role.hoist;
+    object[QStringLiteral("mentionable")] = role.mentionable;
+    object[QStringLiteral("is_default")] = role.isDefault;
+    return object;
+}
+
 } // namespace
 
 SessionController::SessionController(QString dataDir, QObject* parent)
     : QObject(parent), dataDir_(std::move(dataDir)), nestApi_(http_),
-      outboxTimer_(new QTimer(this)) {
+      outboxTimer_(new QTimer(this)), tokenRefreshTimer_(new QTimer(this)) {
     qRegisterMetaType<model::ConnectionState>("huginn::model::ConnectionState");
     qRegisterMetaType<model::CommunityState>("huginn::model::CommunityState");
     qRegisterMetaType<model::ChatMessage>("huginn::model::ChatMessage");
     qRegisterMetaType<QVector<model::ChatMessage>>("QVector<huginn::model::ChatMessage>");
     qRegisterMetaType<api::ApiVoiceSession>("huginn::api::ApiVoiceSession");
+    qRegisterMetaType<api::AuthTokens>("huginn::api::AuthTokens");
     qRegisterMetaType<model::Bookmark>("huginn::model::Bookmark");
     qRegisterMetaType<model::BookmarkList>("huginn::model::BookmarkList");
     qRegisterMetaType<model::VoiceRoster>("huginn::model::VoiceRoster");
@@ -103,6 +208,14 @@ SessionController::SessionController(QString dataDir, QObject* parent)
     qRegisterMetaType<model::TransmissionMode>("huginn::model::TransmissionMode");
     outboxTimer_->setSingleShot(true);
     connect(outboxTimer_, &QTimer::timeout, this, &SessionController::flushOutbox);
+    tokenRefreshTimer_->setSingleShot(true);
+    connect(tokenRefreshTimer_, &QTimer::timeout, this, [this] {
+        refreshTokens([this](bool refreshed) {
+            if (!refreshed && started_ && tokens_.refreshToken.size() >= 16) {
+                tokenRefreshTimer_->start(60000);
+            }
+        });
+    });
 
     connect(&gateway_, &gateway::GatewayClient::stateChanged, this,
             [this](model::ConnectionState state) {
@@ -144,8 +257,19 @@ SessionController::SessionController(QString dataDir, QObject* parent)
                 handleVoiceSignal(data);
                 emit voiceSignalReceived(data);
             });
-    connect(&gateway_, &gateway::GatewayClient::authRejected, this,
-            &SessionController::errorOccurred);
+    connect(&gateway_, &gateway::GatewayClient::authRejected, this, [this](const QString& reason) {
+        refreshTokens([this, reason](bool refreshed) {
+            if (!started_) {
+                return;
+            }
+            if (refreshed) {
+                gateway_.start(discovery_, tokens_);
+                return;
+            }
+            emit errorOccurred(reason.isEmpty() ? QStringLiteral("The session is no longer valid.")
+                                                : reason);
+        });
+    });
     connect(&gateway_, &gateway::GatewayClient::fatal, this, &SessionController::errorOccurred);
 }
 
@@ -216,6 +340,7 @@ void SessionController::start(const api::NestDiscovery& discovery, const api::Au
     started_ = true;
     gateway_.setAutoAck(false);
     gateway_.start(discovery_, tokens_);
+    scheduleTokenRefresh();
 }
 
 void SessionController::relocateTo(QThread* thread) {
@@ -235,12 +360,99 @@ void SessionController::stop() {
     clearVoiceRosters();
     gateway_.stop();
     outboxTimer_->stop();
+    tokenRefreshTimer_->stop();
+    tokenRefreshInFlight_ = false;
+    tokenRefreshWaiters_.clear();
+    lastTokenRefreshAttempt_ = QDateTime();
     outboxBusy_ = false;
     database_.close();
     voiceEngine_.reset();
     devicesApplied_ = false;
     selectedInputIndex_ = -1;
     selectedOutputIndex_ = -1;
+}
+
+void SessionController::scheduleTokenRefresh() {
+    tokenRefreshTimer_->stop();
+    if (!started_ || tokens_.refreshToken.isEmpty() || !tokens_.accessExpiresAt.isValid()) {
+        return;
+    }
+    if (tokens_.refreshExpiresAt.isValid() &&
+        tokens_.refreshExpiresAt.toUTC() <= QDateTime::currentDateTimeUtc()) {
+        return;
+    }
+    const QDateTime expires = tokens_.accessExpiresAt.toUTC();
+    const qint64 leadMs = QDateTime::currentDateTimeUtc().msecsTo(expires) - 60000;
+    tokenRefreshTimer_->start(
+        static_cast<int>(std::clamp<qint64>(leadMs, 1000, 24LL * 60 * 60 * 1000)));
+}
+
+void SessionController::refreshTokens(std::function<void(bool)> done) {
+    if (!started_ || tokens_.refreshToken.isEmpty() || discovery_.apiBaseUrl.isEmpty()) {
+        done(false);
+        return;
+    }
+    if (tokens_.refreshExpiresAt.isValid() &&
+        tokens_.refreshExpiresAt.toUTC() <= QDateTime::currentDateTimeUtc()) {
+        done(false);
+        return;
+    }
+    if (tokenRefreshInFlight_) {
+        tokenRefreshWaiters_.append(std::move(done));
+        return;
+    }
+    tokenRefreshInFlight_ = true;
+    lastTokenRefreshAttempt_ = QDateTime::currentDateTimeUtc();
+    const QUrl origin = tokens_.origin.isValid() ? tokens_.origin : discovery_.origin;
+    nestApi_.refreshAuth(
+        discovery_.apiBaseUrl, origin, tokens_.refreshToken,
+        [this, done = std::move(done), origin](api::AuthTokens refreshed,
+                                               api::ApiError error) mutable {
+            tokenRefreshInFlight_ = false;
+            bool ok = !error.isError();
+            if (ok) {
+                refreshed.origin = origin;
+                refreshed.publicKey = tokens_.publicKey;
+                if (refreshed.displayName.isEmpty()) {
+                    refreshed.displayName = tokens_.displayName;
+                }
+                tokens_ = std::move(refreshed);
+                gateway_.updateTokens(tokens_);
+                scheduleTokenRefresh();
+                emit tokensRefreshed(tokens_);
+            } else {
+                const QString message =
+                    error.message.isEmpty()
+                        ? QStringLiteral("The session could not be renewed. Reconnect to continue.")
+                        : error.message;
+                emit errorOccurred(message);
+                if (!tokenRefreshTimer_->isActive() && tokens_.refreshToken.size() >= 16) {
+                    tokenRefreshTimer_->start(60000);
+                }
+            }
+            auto waiters = std::move(tokenRefreshWaiters_);
+            tokenRefreshWaiters_.clear();
+            done(ok);
+            for (auto& waiter : waiters) {
+                waiter(ok);
+            }
+        });
+}
+
+bool SessionController::retryAfterUnauthorized(const api::ApiError& error,
+                                               std::function<void()> retry) {
+    if (error.status != 401) {
+        return false;
+    }
+    refreshTokens([this, retry = std::move(retry)](bool refreshed) {
+        if (refreshed) {
+            retry();
+        } else {
+            emit errorOccurred(
+                QStringLiteral("The nest rejected the renewed session. Reconnect to continue."));
+        }
+    });
+    return true;
 }
 
 void SessionController::persistDispatch(qint64 sequence, const QString& event,
@@ -287,6 +499,34 @@ void SessionController::persistDispatch(qint64 sequence, const QString& event,
         return;
     } else if (event == QStringLiteral("channel.delete")) {
         applyChannelEvent(event, data.value(QStringLiteral("channel_id")).toString(), data);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("member.add") || event == QStringLiteral("member.update")) {
+        const QString userId =
+            data.value(QStringLiteral("user")).toObject().value(QStringLiteral("id")).toString();
+        applyMemberEvent(event, userId, data);
+        database_.updateNestSequence(nestUrl_, sequence, &error);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("member.remove")) {
+        applyMemberEvent(event, data.value(QStringLiteral("user_id")).toString(), data);
+        database_.updateNestSequence(nestUrl_, sequence, &error);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("role.create") || event == QStringLiteral("role.update")) {
+        applyRoleEvent(event, data.value(QStringLiteral("id")).toString(), data);
+        database_.updateNestSequence(nestUrl_, sequence, &error);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("role.delete")) {
+        applyRoleEvent(event, data.value(QStringLiteral("role_id")).toString(), data);
+        database_.updateNestSequence(nestUrl_, sequence, &error);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("presence.update")) {
+        applyPresenceEvent(data.value(QStringLiteral("user_id")).toString(),
+                           data.value(QStringLiteral("status")).toString());
+        database_.updateNestSequence(nestUrl_, sequence, &error);
         gateway_.acknowledge(sequence);
         return;
     } else if (event == QStringLiteral("voice.state")) {
@@ -349,6 +589,10 @@ QString SessionController::enqueueMessage(const QString& channelId, const QStrin
 }
 
 void SessionController::loadChannel(const QString& channelId) {
+    loadChannel(channelId, true);
+}
+
+void SessionController::loadChannel(const QString& channelId, bool allowTokenRetry) {
     if (channelId.isEmpty()) {
         return;
     }
@@ -369,8 +613,13 @@ void SessionController::loadChannel(const QString& channelId) {
     }
     nestApi_.fetchMessages(
         discovery_.apiBaseUrl, tokens_.accessToken, channelId, 50,
-        [this, channelId](QVector<api::ApiMessage> messages, api::ApiError error) {
+        [this, channelId, allowTokenRetry](QVector<api::ApiMessage> messages, api::ApiError error) {
             if (error.isError()) {
+                if (allowTokenRetry && retryAfterUnauthorized(error, [this, channelId] {
+                        loadChannel(channelId, false);
+                    })) {
+                    return;
+                }
                 emit errorOccurred(error.message.isEmpty()
                                        ? QStringLiteral("The messages could not be loaded.")
                                        : error.message);
@@ -439,10 +688,40 @@ void SessionController::joinVoice(const QString& channelId, bool selfMute, bool 
         return;
     }
     leaveVoice();
+    const auto self = std::find_if(community_.members.cbegin(), community_.members.cend(),
+                                   [this](const model::CommunityMember& candidate) {
+                                       return candidate.userId == tokens_.userId;
+                                   });
+    if (self != community_.members.cend() && !community_.roles.isEmpty()) {
+        performVoiceJoin(channelId, selfMute, selfDeaf, true);
+        return;
+    }
+    // Refresh the member directory and roles before the first peer is built.
+    // A stale cache must not decide `SPEAK` for the whole session.
+    syncCommunity(true, [this, channelId, selfMute, selfDeaf] {
+        if (!started_) {
+            return;
+        }
+        performVoiceJoin(channelId, selfMute, selfDeaf, true);
+    });
+}
+
+void SessionController::performVoiceJoin(const QString& channelId, bool selfMute, bool selfDeaf,
+                                         bool allowTokenRetry) {
+    if (!started_) {
+        return;
+    }
     nestApi_.joinVoice(
         discovery_.apiBaseUrl, tokens_.accessToken, channelId, selfMute, selfDeaf,
-        [this](api::ApiVoiceSession session, api::ApiError error) {
+        [this, channelId, selfMute, selfDeaf, allowTokenRetry](api::ApiVoiceSession session,
+                                                               api::ApiError error) {
             if (error.isError()) {
+                if (allowTokenRetry &&
+                    retryAfterUnauthorized(error, [this, channelId, selfMute, selfDeaf] {
+                        performVoiceJoin(channelId, selfMute, selfDeaf, false);
+                    })) {
+                    return;
+                }
                 if (!voiceSession_.has_value()) {
                     emit errorOccurred(error.message.isEmpty()
                                            ? QStringLiteral("Could not join the voice channel.")
@@ -754,6 +1033,7 @@ void SessionController::applyVoiceGates() {
     voicePeer_->setDeafened(voiceSession_->selfDeaf);
     voicePeer_->setServerMuted(voiceSession_->serverMute);
     voicePeer_->setServerDeafened(voiceSession_->serverDeaf);
+    voicePeer_->setCanSpeak(canSpeak());
     voicePeer_->setTransmissionMode(transmissionMode_);
     voicePeer_->setPushToTalkActive(pushToTalkActive_);
 }
@@ -1059,13 +1339,13 @@ void SessionController::flushOutbox() {
     sendOutboxEntry(entries.constFirst());
 }
 
-void SessionController::sendOutboxEntry(const store::OutboxRecord& entry) {
+void SessionController::sendOutboxEntry(const store::OutboxRecord& entry, bool allowTokenRetry) {
     const QUrl url =
         endpoint(discovery_.apiBaseUrl,
                  QStringLiteral("/channels/") + entry.channelId + QStringLiteral("/messages"));
     http_.postJson(
         url, entry.requestJson, tokens_.accessToken.toUtf8(),
-        [this, entry](api::HttpResponse response) {
+        [this, entry, allowTokenRetry](api::HttpResponse response) {
             outboxBusy_ = false;
             if (response.ok()) {
                 QString error;
@@ -1075,6 +1355,12 @@ void SessionController::sendOutboxEntry(const store::OutboxRecord& entry) {
                 return;
             }
             const int status = response.error.status;
+            if (status == 401 && allowTokenRetry) {
+                if (retryAfterUnauthorized(response.error,
+                                           [this, entry] { sendOutboxEntry(entry, false); })) {
+                    return;
+                }
+            }
             if (status == 400 || status == 403 || status == 404 || status == 409) {
                 QString error;
                 database_.removeOutbox(entry.nonce, &error);
@@ -1118,6 +1404,26 @@ void SessionController::loadCachedCommunity() {
         row.slowmodeSeconds = channel.slowmodeSeconds;
         community_.channels.append(std::move(row));
     }
+    for (const auto& member : database_.members(discovery_.nestId)) {
+        const auto data = QJsonDocument::fromJson(member.canonicalJson).object();
+        auto row = memberFromJson(data);
+        if (row.userId.isEmpty()) {
+            row.userId = member.id;
+        }
+        if (!row.userId.isEmpty()) {
+            community_.members.append(std::move(row));
+        }
+    }
+    for (const auto& role : database_.roles(discovery_.nestId)) {
+        const auto data = QJsonDocument::fromJson(role.canonicalJson).object();
+        auto row = roleFromJson(data);
+        if (row.id.isEmpty()) {
+            row.id = role.id;
+        }
+        if (!row.id.isEmpty()) {
+            community_.roles.append(std::move(row));
+        }
+    }
 }
 
 void SessionController::saveCommunityToCache() {
@@ -1146,87 +1452,290 @@ void SessionController::saveCommunityToCache() {
         database_.saveChannel(row);
     }
     for (const auto& member : community_.members) {
-        QJsonObject object;
-        object[QStringLiteral("user_id")] = member.userId;
-        object[QStringLiteral("display_name")] = member.displayName;
-        object[QStringLiteral("nickname")] = member.nickname;
-        object[QStringLiteral("roles")] = QJsonArray::fromStringList(member.roleIds);
-        object[QStringLiteral("is_owner")] = member.owner;
-        database_.saveMember(discovery_.nestId, member.userId,
-                             QJsonDocument(object).toJson(QJsonDocument::Compact));
+        saveMemberToCache(member);
     }
     for (const auto& role : community_.roles) {
-        QJsonObject object;
-        object[QStringLiteral("id")] = role.id;
-        object[QStringLiteral("name")] = role.name;
-        object[QStringLiteral("color")] = role.color;
-        object[QStringLiteral("position")] = role.position;
-        object[QStringLiteral("is_default")] = role.isDefault;
-        database_.saveRole(discovery_.nestId, role.id,
-                           QJsonDocument(object).toJson(QJsonDocument::Compact));
+        saveRoleToCache(role);
     }
 }
 
-void SessionController::syncCommunity() {
-    if (!started_ || discovery_.apiBaseUrl.isEmpty() ||
-        gateway_.state() != model::ConnectionState::Online) {
+void SessionController::saveMemberToCache(const model::CommunityMember& member) {
+    if (!database_.isOpen() || member.userId.isEmpty()) {
         return;
     }
-    nestApi_.fetchCommunity(discovery_.apiBaseUrl, tokens_.accessToken,
-                            [this](api::ApiCommunity api, api::ApiError error) {
-                                if (error.isError()) {
-                                    emit errorOccurred(
-                                        error.message.isEmpty()
-                                            ? QStringLiteral("The community list could not be "
-                                                             "loaded.")
-                                            : error.message);
-                                    return;
-                                }
-                                community_.nestId = discovery_.nestId;
-                                community_.nestName = discovery_.nestName;
-                                community_.rooms.clear();
-                                community_.channels.clear();
-                                community_.members.clear();
-                                community_.roles.clear();
-                                for (const auto& room : api.rooms) {
-                                    community_.rooms.append({room.id, room.name, room.position});
-                                }
-                                for (const auto& channel : api.channels) {
-                                    model::CommunityChannel row;
-                                    row.id = channel.id;
-                                    row.roomId = channel.roomId;
-                                    row.type = channel.type;
-                                    row.name = channel.name;
-                                    row.topic = channel.topic;
-                                    row.position = channel.position;
-                                    row.nsfw = channel.nsfw;
-                                    row.slowmodeSeconds = channel.slowmodeSeconds;
-                                    community_.channels.append(std::move(row));
-                                }
-                                for (const auto& member : api.members) {
-                                    model::CommunityMember row;
-                                    row.userId = member.userId;
-                                    row.displayName = member.displayName;
-                                    row.nickname = member.nickname;
-                                    row.roleIds = member.roleIds;
-                                    row.owner = member.owner;
-                                    community_.members.append(std::move(row));
-                                }
-                                for (const auto& role : api.roles) {
-                                    model::CommunityRole row;
-                                    row.id = role.id;
-                                    row.name = role.name;
-                                    row.color = role.color;
-                                    row.permissions = role.permissions;
-                                    row.position = role.position;
-                                    row.hoist = role.hoist;
-                                    row.mentionable = role.mentionable;
-                                    row.isDefault = role.isDefault;
-                                    community_.roles.append(std::move(row));
-                                }
-                                saveCommunityToCache();
-                                emit communityChanged(community_);
-                            });
+    QString error;
+    database_.saveMember(discovery_.nestId, member.userId,
+                         QJsonDocument(memberToJson(member)).toJson(QJsonDocument::Compact),
+                         &error);
+    if (!error.isEmpty()) {
+        emit errorOccurred(error);
+    }
+}
+
+void SessionController::saveRoleToCache(const model::CommunityRole& role) {
+    if (!database_.isOpen() || role.id.isEmpty()) {
+        return;
+    }
+    QString error;
+    database_.saveRole(discovery_.nestId, role.id,
+                       QJsonDocument(roleToJson(role)).toJson(QJsonDocument::Compact), &error);
+    if (!error.isEmpty()) {
+        emit errorOccurred(error);
+    }
+}
+
+void SessionController::publishCommunity() {
+    emit communityChanged(community_);
+    emitManagementPermissions();
+}
+
+void SessionController::emitManagementPermissions() {
+    emit managementPermissionsChanged(canManageChannels(), canManageRoles());
+}
+
+bool SessionController::hasPermission(quint64 permission) const {
+    if (tokens_.userId.isEmpty()) {
+        return false;
+    }
+    const auto member = std::find_if(community_.members.cbegin(), community_.members.cend(),
+                                     [this](const model::CommunityMember& candidate) {
+                                         return candidate.userId == tokens_.userId;
+                                     });
+    if (member == community_.members.cend()) {
+        return false;
+    }
+    if (member->owner) {
+        return true;
+    }
+    quint64 effective = 0;
+    for (const auto& role : community_.roles) {
+        if (role.isDefault || member->roleIds.contains(role.id)) {
+            effective |= role.permissions;
+        }
+    }
+    if ((effective & kAdministratorPermission) != 0) {
+        return true;
+    }
+    return (effective & permission) == permission;
+}
+
+bool SessionController::canManageChannels() const {
+    return hasPermission(kManageChannelsPermission);
+}
+
+bool SessionController::canManageRoles() const {
+    return hasPermission(kManageRolesPermission);
+}
+
+void SessionController::applyMemberEvent(const QString& event, const QString& userId,
+                                         const QJsonObject& data) {
+    if (userId.isEmpty()) {
+        return;
+    }
+    if (event == QStringLiteral("member.remove")) {
+        community_.members.erase(
+            std::remove_if(community_.members.begin(), community_.members.end(),
+                           [&userId](const auto& member) { return member.userId == userId; }),
+            community_.members.end());
+        if (database_.isOpen()) {
+            QString error;
+            database_.deleteMember(discovery_.nestId, userId, &error);
+            if (!error.isEmpty()) {
+                emit errorOccurred(error);
+            }
+        }
+        removeMemberFromVoiceRosters(userId);
+        publishCommunity();
+        updateVoicePermission();
+        return;
+    }
+
+    model::CommunityMember member = memberFromJson(data);
+    if (member.userId.isEmpty()) {
+        member.userId = userId;
+    }
+    auto existing =
+        std::find_if(community_.members.begin(), community_.members.end(),
+                     [&userId](const auto& candidate) { return candidate.userId == userId; });
+    if (existing != community_.members.end()) {
+        member.presence = existing->presence;
+        *existing = member;
+    } else {
+        community_.members.append(member);
+    }
+    saveMemberToCache(member);
+    publishCommunity();
+    updateVoicePermission();
+}
+
+void SessionController::applyRoleEvent(const QString& event, const QString& roleId,
+                                       const QJsonObject& data) {
+    if (roleId.isEmpty()) {
+        return;
+    }
+    if (event == QStringLiteral("role.delete")) {
+        community_.roles.erase(
+            std::remove_if(community_.roles.begin(), community_.roles.end(),
+                           [&roleId](const auto& role) { return role.id == roleId; }),
+            community_.roles.end());
+        if (database_.isOpen()) {
+            QString error;
+            database_.deleteRole(discovery_.nestId, roleId, &error);
+            if (!error.isEmpty()) {
+                emit errorOccurred(error);
+            }
+        }
+        for (auto& member : community_.members) {
+            if (member.roleIds.removeAll(roleId) > 0) {
+                saveMemberToCache(member);
+            }
+        }
+        publishCommunity();
+        updateVoicePermission();
+        return;
+    }
+
+    model::CommunityRole role = roleFromJson(data);
+    if (role.id.isEmpty()) {
+        role.id = roleId;
+    }
+    auto existing =
+        std::find_if(community_.roles.begin(), community_.roles.end(),
+                     [&roleId](const auto& candidate) { return candidate.id == roleId; });
+    if (existing != community_.roles.end()) {
+        *existing = role;
+    } else {
+        community_.roles.append(role);
+    }
+    saveRoleToCache(role);
+    publishCommunity();
+    updateVoicePermission();
+}
+
+void SessionController::applyPresenceEvent(const QString& userId, const QString& status) {
+    if (userId.isEmpty() || status.isEmpty()) {
+        return;
+    }
+    const auto member =
+        std::find_if(community_.members.begin(), community_.members.end(),
+                     [&userId](const auto& candidate) { return candidate.userId == userId; });
+    if (member == community_.members.end() || member->presence == status) {
+        return;
+    }
+    member->presence = status;
+    publishCommunity();
+}
+
+void SessionController::updateVoicePermission() {
+    if (voicePeer_) {
+        voicePeer_->setCanSpeak(canSpeak());
+    }
+}
+
+void SessionController::removeMemberFromVoiceRosters(const QString& userId) {
+    QStringList changed;
+    for (auto it = voiceRosters_.begin(); it != voiceRosters_.end(); ++it) {
+        auto& roster = it.value();
+        const auto before = roster.size();
+        roster.erase(std::remove_if(roster.begin(), roster.end(),
+                                    [&userId](const auto& participant) {
+                                        return participant.userId == userId;
+                                    }),
+                     roster.end());
+        if (roster.size() != before) {
+            changed.append(it.key());
+        }
+    }
+    for (const auto& channelId : changed) {
+        publishVoiceRoster(channelId);
+    }
+}
+
+void SessionController::syncCommunity(bool allowTokenRetry, std::function<void()> done) {
+    if (!started_ || discovery_.apiBaseUrl.isEmpty() ||
+        gateway_.state() != model::ConnectionState::Online) {
+        if (done) {
+            done();
+        }
+        return;
+    }
+    nestApi_.fetchCommunity(
+        discovery_.apiBaseUrl, tokens_.accessToken,
+        [this, allowTokenRetry, done = std::move(done)](api::ApiCommunity api,
+                                                        api::ApiError error) mutable {
+            if (error.isError()) {
+                if (allowTokenRetry && retryAfterUnauthorized(error, [this, done]() mutable {
+                        syncCommunity(false, std::move(done));
+                    })) {
+                    return;
+                }
+                handleCommunityError(error,
+                                     QStringLiteral("The community list could not be loaded."));
+                if (done) {
+                    done();
+                }
+                return;
+            }
+            QHash<QString, QString> presence;
+            presence.reserve(community_.members.size());
+            for (const auto& existing : community_.members) {
+                presence.insert(existing.userId, existing.presence);
+            }
+
+            community_.nestId = discovery_.nestId;
+            community_.nestName = discovery_.nestName;
+            community_.rooms.clear();
+            community_.channels.clear();
+            community_.members.clear();
+            community_.roles.clear();
+            for (const auto& room : api.rooms) {
+                community_.rooms.append({room.id, room.name, room.position});
+            }
+            for (const auto& channel : api.channels) {
+                model::CommunityChannel row;
+                row.id = channel.id;
+                row.roomId = channel.roomId;
+                row.type = channel.type;
+                row.name = channel.name;
+                row.topic = channel.topic;
+                row.position = channel.position;
+                row.nsfw = channel.nsfw;
+                row.slowmodeSeconds = channel.slowmodeSeconds;
+                community_.channels.append(std::move(row));
+            }
+            for (const auto& member : api.members) {
+                model::CommunityMember value;
+                value.userId = member.userId;
+                value.displayName = member.displayName;
+                value.nickname = member.nickname;
+                value.roleIds = member.roleIds;
+                value.owner = member.owner;
+                value.presence = presence.value(member.userId, QStringLiteral("offline"));
+                community_.members.append(std::move(value));
+            }
+            for (const auto& role : api.roles) {
+                model::CommunityRole value;
+                value.id = role.id;
+                value.name = role.name;
+                value.color = role.color;
+                value.permissions = role.permissions;
+                value.position = role.position;
+                value.hoist = role.hoist;
+                value.mentionable = role.mentionable;
+                value.isDefault = role.isDefault;
+                community_.roles.append(std::move(value));
+            }
+            saveCommunityToCache();
+            publishCommunity();
+            updateVoicePermission();
+            if (done) {
+                done();
+            }
+        });
+}
+
+void SessionController::handleCommunityError(const api::ApiError& error, const QString& fallback) {
+    emit errorOccurred(error.message.isEmpty() ? fallback : error.message);
 }
 
 void SessionController::applyRoomEvent(const QString& event, const QString& roomId,
@@ -1246,12 +1755,12 @@ void SessionController::applyRoomEvent(const QString& event, const QString& room
         if (database_.isOpen()) {
             database_.deleteRoom(discovery_.nestId, roomId);
         }
-        emit communityChanged(community_);
+        publishCommunity();
         return;
     }
     model::CommunityRoom room;
     room.id = roomId;
-    room.name = QString::fromStdString(data.value(QStringLiteral("name")).toString().toStdString());
+    room.name = data.value(QStringLiteral("name")).toString();
     room.position = data.value(QStringLiteral("position")).toInt();
     bool found = false;
     for (auto& existing : community_.rooms) {
@@ -1272,7 +1781,7 @@ void SessionController::applyRoomEvent(const QString& event, const QString& room
         row.position = room.position;
         database_.saveRoom(row);
     }
-    emit communityChanged(community_);
+    publishCommunity();
 }
 
 void SessionController::applyChannelEvent(const QString& event, const QString& channelId,
@@ -1288,7 +1797,7 @@ void SessionController::applyChannelEvent(const QString& event, const QString& c
         if (database_.isOpen()) {
             database_.deleteChannel(discovery_.nestId, channelId);
         }
-        emit communityChanged(community_);
+        publishCommunity();
         return;
     }
     model::CommunityChannel channel;
@@ -1324,7 +1833,253 @@ void SessionController::applyChannelEvent(const QString& event, const QString& c
         row.slowmodeSeconds = channel.slowmodeSeconds;
         database_.saveChannel(row);
     }
-    emit communityChanged(community_);
+    publishCommunity();
+}
+
+void SessionController::createRoom(const QString& name, int position) {
+    if (!canManageChannels()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage channels."));
+        return;
+    }
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        emit errorOccurred(QStringLiteral("A room needs a name."));
+        return;
+    }
+    QJsonObject body;
+    body[QStringLiteral("name")] = trimmed;
+    body[QStringLiteral("position")] = std::clamp(position, 0, 1000);
+    nestApi_.createRoom(
+        discovery_.apiBaseUrl, tokens_.accessToken, body,
+        [this](api::ApiRoom room, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty() ? QStringLiteral("The room could not be "
+                                                                            "created.")
+                                                           : error.message);
+                return;
+            }
+            applyRoomEvent(QStringLiteral("room.create"), room.id, roomToJson(room));
+        });
+}
+
+void SessionController::updateRoom(const QString& roomId, const QString& name, int position) {
+    if (!canManageChannels()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage channels."));
+        return;
+    }
+    if (roomId.isEmpty() || name.trimmed().isEmpty()) {
+        emit errorOccurred(QStringLiteral("The room change is incomplete."));
+        return;
+    }
+    QJsonObject body;
+    body[QStringLiteral("name")] = name.trimmed();
+    body[QStringLiteral("position")] = std::clamp(position, 0, 1000);
+    nestApi_.updateRoom(
+        discovery_.apiBaseUrl, tokens_.accessToken, roomId, body,
+        [this](api::ApiRoom room, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty() ? QStringLiteral("The room could not be "
+                                                                            "updated.")
+                                                           : error.message);
+                return;
+            }
+            applyRoomEvent(QStringLiteral("room.update"), room.id, roomToJson(room));
+        });
+}
+
+void SessionController::deleteRoom(const QString& roomId) {
+    if (!canManageChannels()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage channels."));
+        return;
+    }
+    if (roomId.isEmpty()) {
+        return;
+    }
+    nestApi_.deleteRoom(
+        discovery_.apiBaseUrl, tokens_.accessToken, roomId, [this, roomId](api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty() ? QStringLiteral("The room could not be "
+                                                                            "deleted.")
+                                                           : error.message);
+                return;
+            }
+            applyRoomEvent(QStringLiteral("room.delete"), roomId, {});
+        });
+}
+
+void SessionController::createChannel(const QString& roomId, const QString& type,
+                                      const QString& name, const QString& topic, int position,
+                                      bool nsfw, int slowmodeSeconds) {
+    if (!canManageChannels()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage channels."));
+        return;
+    }
+    if (roomId.isEmpty() || type.isEmpty() || name.trimmed().isEmpty()) {
+        emit errorOccurred(QStringLiteral("The channel needs a room, a type, and a name."));
+        return;
+    }
+    QJsonObject body;
+    body[QStringLiteral("room_id")] = roomId;
+    body[QStringLiteral("type")] = type;
+    body[QStringLiteral("name")] = name.trimmed();
+    body[QStringLiteral("topic")] =
+        topic.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(topic);
+    body[QStringLiteral("position")] = std::clamp(position, 0, 1000);
+    body[QStringLiteral("nsfw")] = nsfw;
+    body[QStringLiteral("slowmode_seconds")] = std::clamp(slowmodeSeconds, 0, 21600);
+    nestApi_.createChannel(
+        discovery_.apiBaseUrl, tokens_.accessToken, body,
+        [this](api::ApiChannel channel, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty()
+                                       ? QStringLiteral("The channel could not be created.")
+                                       : error.message);
+                return;
+            }
+            applyChannelEvent(QStringLiteral("channel.create"), channel.id, channelToJson(channel));
+        });
+}
+
+void SessionController::updateChannel(const QString& channelId, const QString& name,
+                                      const QString& topic, int position, bool nsfw,
+                                      int slowmodeSeconds) {
+    if (!canManageChannels()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage channels."));
+        return;
+    }
+    if (channelId.isEmpty() || name.trimmed().isEmpty()) {
+        emit errorOccurred(QStringLiteral("The channel change is incomplete."));
+        return;
+    }
+    QJsonObject body;
+    body[QStringLiteral("name")] = name.trimmed();
+    body[QStringLiteral("topic")] =
+        topic.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(topic);
+    body[QStringLiteral("position")] = std::clamp(position, 0, 1000);
+    body[QStringLiteral("nsfw")] = nsfw;
+    body[QStringLiteral("slowmode_seconds")] = std::clamp(slowmodeSeconds, 0, 21600);
+    nestApi_.updateChannel(
+        discovery_.apiBaseUrl, tokens_.accessToken, channelId, body,
+        [this](api::ApiChannel channel, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty()
+                                       ? QStringLiteral("The channel could not be updated.")
+                                       : error.message);
+                return;
+            }
+            applyChannelEvent(QStringLiteral("channel.update"), channel.id, channelToJson(channel));
+        });
+}
+
+void SessionController::deleteChannel(const QString& channelId) {
+    if (!canManageChannels()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage channels."));
+        return;
+    }
+    if (channelId.isEmpty()) {
+        return;
+    }
+    nestApi_.deleteChannel(discovery_.apiBaseUrl, tokens_.accessToken, channelId,
+                           [this, channelId](api::ApiError error) {
+                               if (error.isError()) {
+                                   emit errorOccurred(
+                                       error.message.isEmpty()
+                                           ? QStringLiteral("The channel could not be deleted.")
+                                           : error.message);
+                                   return;
+                               }
+                               applyChannelEvent(QStringLiteral("channel.delete"), channelId, {});
+                           });
+}
+
+void SessionController::createRole(const QString& name, const QString& color, quint64 permissions,
+                                   int position, bool hoist, bool mentionable) {
+    if (!canManageRoles()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage roles."));
+        return;
+    }
+    if (name.trimmed().isEmpty()) {
+        emit errorOccurred(QStringLiteral("A role needs a name."));
+        return;
+    }
+    QJsonObject body;
+    body[QStringLiteral("name")] = name.trimmed();
+    body[QStringLiteral("color")] =
+        color.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(color);
+    body[QStringLiteral("permissions")] = QString::number(permissions);
+    body[QStringLiteral("position")] = std::clamp(position, 0, 1000);
+    body[QStringLiteral("hoist")] = hoist;
+    body[QStringLiteral("mentionable")] = mentionable;
+    nestApi_.createRole(
+        discovery_.apiBaseUrl, tokens_.accessToken, body,
+        [this](api::ApiRole role, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty() ? QStringLiteral("The role could not be "
+                                                                            "created.")
+                                                           : error.message);
+                return;
+            }
+            applyRoleEvent(QStringLiteral("role.create"), role.id, roleToJson(role));
+        });
+}
+
+void SessionController::updateRole(const QString& roleId, const QString& name, const QString& color,
+                                   quint64 permissions, int position, bool hoist,
+                                   bool mentionable) {
+    if (!canManageRoles()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage roles."));
+        return;
+    }
+    if (roleId.isEmpty() || name.trimmed().isEmpty()) {
+        emit errorOccurred(QStringLiteral("The role change is incomplete."));
+        return;
+    }
+    QJsonObject body;
+    body[QStringLiteral("name")] = name.trimmed();
+    body[QStringLiteral("color")] =
+        color.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(color);
+    body[QStringLiteral("permissions")] = QString::number(permissions);
+    body[QStringLiteral("position")] = std::clamp(position, 0, 1000);
+    body[QStringLiteral("hoist")] = hoist;
+    body[QStringLiteral("mentionable")] = mentionable;
+    nestApi_.updateRole(
+        discovery_.apiBaseUrl, tokens_.accessToken, roleId, body,
+        [this](api::ApiRole role, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty() ? QStringLiteral("The role could not be "
+                                                                            "updated.")
+                                                           : error.message);
+                return;
+            }
+            applyRoleEvent(QStringLiteral("role.update"), role.id, roleToJson(role));
+        });
+}
+
+void SessionController::deleteRole(const QString& roleId) {
+    if (!canManageRoles()) {
+        emit errorOccurred(QStringLiteral("You do not have permission to manage roles."));
+        return;
+    }
+    if (roleId.isEmpty()) {
+        return;
+    }
+    const auto role =
+        std::find_if(community_.roles.cbegin(), community_.roles.cend(),
+                     [&roleId](const auto& candidate) { return candidate.id == roleId; });
+    if (role != community_.roles.cend() && role->isDefault) {
+        emit errorOccurred(QStringLiteral("The @everyone role cannot be deleted."));
+        return;
+    }
+    nestApi_.deleteRole(
+        discovery_.apiBaseUrl, tokens_.accessToken, roleId, [this, roleId](api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty() ? QStringLiteral("The role could not be "
+                                                                            "deleted.")
+                                                           : error.message);
+                return;
+            }
+            applyRoleEvent(QStringLiteral("role.delete"), roleId, {});
+        });
 }
 
 void SessionController::scheduleOutboxRetry(int delayMs) {

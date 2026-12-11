@@ -47,6 +47,9 @@ struct CommunityMember {
     QString nickname;
     QStringList roleIds;
     bool owner = false;
+    /// Ephemeral presence: `online`, `idle`, `dnd`, `offline`, or a future
+    /// value. It is never written to the cache.
+    QString presence = QStringLiteral("offline");
 };
 
 struct CommunityRole {

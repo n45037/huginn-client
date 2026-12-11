@@ -32,6 +32,7 @@ class QListView;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class QSplitter;
 class QTabWidget;
 class QTextBrowser;
 class QToolBar;
@@ -40,7 +41,8 @@ class QTreeView;
 
 namespace huginn::model {
 class ChannelTreeModel;
-}
+class MemberListModel;
+} // namespace huginn::model
 
 namespace huginn::ui {
 class VoiceAudioDialog;
@@ -86,6 +88,15 @@ public:
                             const QString& publicKey, const QString& displayName);
     void openBookmarksDialog(const huginn::model::BookmarkList& bookmarks);
 
+    /// Enables the community management entry points when the effective
+    /// permissions allow it. The nest still authorizes every mutation.
+    void setManagementPermissions(bool canManageChannels, bool canManageRoles);
+
+    /// The member pane is toggled from the View menu and the toolbar. Its
+    /// visibility and width survive a restart through QSettings.
+    [[nodiscard]] bool memberListVisible() const;
+    void setMemberListVisible(bool visible);
+
 signals:
     void connectRequested();
     void disconnectRequested();
@@ -110,12 +121,14 @@ signals:
     void transmissionModeChanged(huginn::model::TransmissionMode mode);
     void microphoneTestRequested(bool start);
     void pushToTalkActive(bool active);
+    void manageCommunityRequested();
 
 private:
     void buildMenus();
     void buildToolbar();
     QWidget* buildLeftPane();
     QWidget* buildRightPane();
+    QWidget* buildMemberPane();
     QWidget* buildServerTab();
     QWidget* buildChannelTab();
     QWidget* buildVoiceStrip();
@@ -135,6 +148,12 @@ private:
 
     QTreeView* channelTree_ = nullptr;
     huginn::model::ChannelTreeModel* channelModel_ = nullptr;
+    QSplitter* mainSplitter_ = nullptr;
+    QWidget* memberPane_ = nullptr;
+    QListView* memberView_ = nullptr;
+    huginn::model::MemberListModel* memberModel_ = nullptr;
+    QAction* memberListAction_ = nullptr;
+    QAction* manageCommunityAction_ = nullptr;
     QLabel* connectionPrompt_ = nullptr;
     QTabWidget* tabs_ = nullptr;
     QWidget* serverTab_ = nullptr;
@@ -172,6 +191,7 @@ private:
     bool voiceMuted_ = false;
     bool voiceDeafened_ = false;
     bool pushToTalkActive_ = false;
+    int memberWidth_ = 220;
     huginn::model::TransmissionMode transmissionMode_ = huginn::model::TransmissionMode::Continuous;
     huginn::model::CommunityState community_;
     QHash<QString, huginn::model::VoiceRoster> voiceRosters_;

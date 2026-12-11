@@ -662,6 +662,20 @@ QVector<JsonRow> Database::members(const QString& nestId, QString* error) const 
     return result;
 }
 
+bool Database::deleteMember(const QString& nestId, const QString& userId, QString* error) {
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral("DELETE FROM members WHERE nest_id = ? AND user_id = ?"));
+    query.addBindValue(nestId);
+    query.addBindValue(userId);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the member could not be removed: ") + query.lastError().text();
+        }
+        return false;
+    }
+    return true;
+}
+
 bool Database::saveRole(const QString& nestId, const QString& roleId, const QByteArray& json,
                         QString* error) {
     QSqlQuery query(database_);
@@ -696,6 +710,20 @@ QVector<JsonRow> Database::roles(const QString& nestId, QString* error) const {
         result.append({query.value(0).toString(), query.value(1).toByteArray()});
     }
     return result;
+}
+
+bool Database::deleteRole(const QString& nestId, const QString& roleId, QString* error) {
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral("DELETE FROM roles WHERE nest_id = ? AND role_id = ?"));
+    query.addBindValue(nestId);
+    query.addBindValue(roleId);
+    if (!query.exec()) {
+        if (error != nullptr) {
+            *error = QStringLiteral("the role could not be removed: ") + query.lastError().text();
+        }
+        return false;
+    }
+    return true;
 }
 
 bool Database::deleteRoom(const QString& nestId, const QString& roomId, QString* error) {

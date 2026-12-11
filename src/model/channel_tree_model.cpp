@@ -16,6 +16,8 @@
 
 #include "model/channel_tree_model.h"
 
+#include <QCoreApplication>
+
 #include <algorithm>
 
 namespace huginn::model {
@@ -205,7 +207,7 @@ QString ChannelTreeModel::memberName(const QString& userId) const {
         community_.members.cbegin(), community_.members.cend(),
         [&userId](const CommunityMember& candidate) { return candidate.userId == userId; });
     if (member == community_.members.cend()) {
-        return userId;
+        return QCoreApplication::translate("ChannelTreeModel", "Unknown member");
     }
     return member->nickname.isEmpty() ? member->displayName : member->nickname;
 }

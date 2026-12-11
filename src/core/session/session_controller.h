@@ -29,11 +29,14 @@
 #include "model/shell_state.h"
 #include "model/voice_state.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
+#include <QVector>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -108,6 +111,23 @@ public:
 
     void flushOutbox();
 
+    /// Community management. The session checks the effective permission
+    /// first; the nest remains authoritative. Successful mutations update the
+    /// local snapshot and emit `communityChanged`.
+    void createRoom(const QString& name, int position);
+    void updateRoom(const QString& roomId, const QString& name, int position);
+    void deleteRoom(const QString& roomId);
+    void createChannel(const QString& roomId, const QString& type, const QString& name,
+                       const QString& topic, int position, bool nsfw, int slowmodeSeconds);
+    void updateChannel(const QString& channelId, const QString& name, const QString& topic,
+                       int position, bool nsfw, int slowmodeSeconds);
+    void deleteChannel(const QString& channelId);
+    void createRole(const QString& name, const QString& color, quint64 permissions, int position,
+                    bool hoist, bool mentionable);
+    void updateRole(const QString& roleId, const QString& name, const QString& color,
+                    quint64 permissions, int position, bool hoist, bool mentionable);
+    void deleteRole(const QString& roleId);
+
     /// Bookmarks are local and survive the session. The session thread owns
     /// the SQLite table; the app asks for the current list.
     void requestBookmarks();
@@ -131,6 +151,12 @@ signals:
     void selfVoiceStateChanged(bool muted, bool deafened);
     void microphoneLevel(double level);
     void bookmarksLoaded(const huginn::model::BookmarkList& bookmarks);
+    /// Emitted after a successful refresh. The app must save the rotated pair
+    /// in the secure store; the session never logs or persists tokens itself.
+    void tokensRefreshed(const huginn::api::AuthTokens& tokens);
+    /// Enables the community management entry points when the effective
+    /// permissions allow it. The nest still authorizes every mutation.
+    void managementPermissionsChanged(bool canManageChannels, bool canManageRoles);
     void voiceAudioSettingsLoaded(const QVector<huginn::model::VoiceDevice>& inputs,
                                   const QVector<huginn::model::VoiceDevice>& outputs,
                                   int inputIndex, int outputIndex,
@@ -142,8 +168,28 @@ signals:
 private:
     bool ensureCacheOpen();
     void persistDispatch(qint64 sequence, const QString& event, const QJsonObject& data);
+    void loadChannel(const QString& channelId, bool allowTokenRetry);
+    void syncCommunity(bool allowTokenRetry = true, std::function<void()> done = {});
+    void scheduleTokenRefresh();
+    void refreshTokens(std::function<void(bool)> done);
+    bool retryAfterUnauthorized(const api::ApiError& error, std::function<void()> retry);
+    void handleCommunityError(const api::ApiError& error, const QString& fallback);
+    [[nodiscard]] bool hasPermission(quint64 permission) const;
+    [[nodiscard]] bool canManageChannels() const;
+    [[nodiscard]] bool canManageRoles() const;
+    void emitManagementPermissions();
+    void applyMemberEvent(const QString& event, const QString& userId, const QJsonObject& data);
+    void applyRoleEvent(const QString& event, const QString& roleId, const QJsonObject& data);
+    void applyPresenceEvent(const QString& userId, const QString& status);
+    void publishCommunity();
+    void saveMemberToCache(const model::CommunityMember& member);
+    void saveRoleToCache(const model::CommunityRole& role);
+    void updateVoicePermission();
+    void removeMemberFromVoiceRosters(const QString& userId);
     void startVoicePeer();
     void stopVoicePeer();
+    void performVoiceJoin(const QString& channelId, bool selfMute, bool selfDeaf,
+                          bool allowTokenRetry);
     void handleVoiceSignal(const QJsonObject& data);
     void applyVoiceState(const QJsonObject& data);
     void applyVoiceSpeaking(const QJsonObject& data);
@@ -155,13 +201,12 @@ private:
     [[nodiscard]] bool canSpeak() const;
     [[nodiscard]] voice::VoiceEngine* voiceEngine();
     void applySavedDevices();
-    void syncCommunity();
     void loadCachedCommunity();
     void saveCommunityToCache();
     void applyRoomEvent(const QString& event, const QString& roomId, const QJsonObject& data);
     void applyChannelEvent(const QString& event, const QString& channelId, const QJsonObject& data);
     void scheduleOutboxRetry(int delayMs);
-    void sendOutboxEntry(const store::OutboxRecord& entry);
+    void sendOutboxEntry(const store::OutboxRecord& entry, bool allowTokenRetry = true);
 
     QString dataDir_;
     store::Database database_;
@@ -169,6 +214,7 @@ private:
     api::HttpClient http_;
     api::NestApi nestApi_;
     QTimer* outboxTimer_ = nullptr;
+    QTimer* tokenRefreshTimer_ = nullptr;
     model::CommunityState community_;
 
     api::NestDiscovery discovery_;
@@ -176,6 +222,9 @@ private:
     QString nestUrl_;
     bool started_ = false;
     bool outboxBusy_ = false;
+    bool tokenRefreshInFlight_ = false;
+    QVector<std::function<void(bool)>> tokenRefreshWaiters_;
+    QDateTime lastTokenRefreshAttempt_;
     std::optional<api::ApiVoiceSession> voiceSession_;
     std::unique_ptr<voice::VoiceEngine> voiceEngine_;
     std::unique_ptr<voice::VoicePeer> voicePeer_;

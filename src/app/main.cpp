@@ -27,6 +27,7 @@
 #include "model/community_state.h"
 #include "model/connection_service.h"
 #include "model/shell_state.h"
+#include "ui/dialogs/community_dialog.h"
 #include "ui/dialogs/connect_dialog.h"
 #include "ui/dialogs/identity_dialog.h"
 #include "ui/dialogs/onboarding_dialog.h"
@@ -41,6 +42,7 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>
 #include <QStringList>
 #include <QThread>
 #include <QTimer>
@@ -201,6 +203,11 @@ int main(int argc, char* argv[]) {
     qRegisterMetaType<huginn::api::NestDiscovery>("huginn::api::NestDiscovery");
     qRegisterMetaType<huginn::api::AuthTokens>("huginn::api::AuthTokens");
 
+    huginn::model::CommunityState currentCommunity;
+    bool canManageChannels = false;
+    bool canManageRoles = false;
+    QPointer<huginn::ui::CommunityDialog> communityDialog;
+
     qInfo().noquote() << huginn::build_info::summary();
 
     huginn::ui::Notifier notifier(&application);
@@ -282,7 +289,88 @@ int main(int argc, char* argv[]) {
                              QStringLiteral("Connection lost. Reconnecting in %1s…").arg(seconds));
                      });
     QObject::connect(session, &huginn::session::SessionController::communityChanged, &window,
-                     &MainWindow::setCommunity);
+                     [&window, &currentCommunity,
+                      &communityDialog](const huginn::model::CommunityState& community) {
+                         currentCommunity = community;
+                         window.setCommunity(community);
+                         if (communityDialog) {
+                             communityDialog->setCommunity(community);
+                         }
+                     });
+    QObject::connect(session, &huginn::session::SessionController::managementPermissionsChanged,
+                     &window,
+                     [&window, &canManageChannels, &canManageRoles](bool channels, bool roles) {
+                         canManageChannels = channels;
+                         canManageRoles = roles;
+                         window.setManagementPermissions(channels, roles);
+                     });
+    QObject::connect(
+        session, &huginn::session::SessionController::tokensRefreshed, &application,
+        [&identityManager](const huginn::api::AuthTokens& tokens) {
+            QByteArray secret = huginn::api::serializeTokenPairJson(tokens);
+            QString error;
+            if (!identityManager->secureStore().save(
+                    huginn::api::NestAuth::secretNameFor(tokens.origin), secret, &error)) {
+                qWarning("the refreshed session could not be stored: %s", qPrintable(error));
+            }
+            secret.fill('\0');
+        });
+    QObject::connect(
+        &window, &MainWindow::manageCommunityRequested, &window,
+        [&window, &currentCommunity, &communityDialog, &canManageChannels, &canManageRoles,
+         session] {
+            if (communityDialog) {
+                communityDialog->raise();
+                communityDialog->activateWindow();
+                return;
+            }
+            auto* dialog = new huginn::ui::CommunityDialog(currentCommunity, canManageChannels,
+                                                           canManageRoles, &window);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            communityDialog = dialog;
+            QObject::connect(dialog, &huginn::ui::CommunityDialog::createRoomRequested, session,
+                             [session](const QString& name, int position) {
+                                 session->createRoom(name, position);
+                             });
+            QObject::connect(dialog, &huginn::ui::CommunityDialog::updateRoomRequested, session,
+                             [session](const QString& roomId, const QString& name, int position) {
+                                 session->updateRoom(roomId, name, position);
+                             });
+            QObject::connect(dialog, &huginn::ui::CommunityDialog::deleteRoomRequested, session,
+                             [session](const QString& roomId) { session->deleteRoom(roomId); });
+            QObject::connect(dialog, &huginn::ui::CommunityDialog::createChannelRequested, session,
+                             [session](const QString& roomId, const QString& type,
+                                       const QString& name, const QString& topic, int position,
+                                       bool nsfw, int slowmodeSeconds) {
+                                 session->createChannel(roomId, type, name, topic, position, nsfw,
+                                                        slowmodeSeconds);
+                             });
+            QObject::connect(
+                dialog, &huginn::ui::CommunityDialog::updateChannelRequested, session,
+                [session](const QString& channelId, const QString& name, const QString& topic,
+                          int position, bool nsfw, int slowmodeSeconds) {
+                    session->updateChannel(channelId, name, topic, position, nsfw, slowmodeSeconds);
+                });
+            QObject::connect(
+                dialog, &huginn::ui::CommunityDialog::deleteChannelRequested, session,
+                [session](const QString& channelId) { session->deleteChannel(channelId); });
+            QObject::connect(
+                dialog, &huginn::ui::CommunityDialog::createRoleRequested, session,
+                [session](const QString& name, const QString& color, quint64 permissions,
+                          int position, bool hoist, bool mentionable) {
+                    session->createRole(name, color, permissions, position, hoist, mentionable);
+                });
+            QObject::connect(dialog, &huginn::ui::CommunityDialog::updateRoleRequested, session,
+                             [session](const QString& roleId, const QString& name,
+                                       const QString& color, quint64 permissions, int position,
+                                       bool hoist, bool mentionable) {
+                                 session->updateRole(roleId, name, color, permissions, position,
+                                                     hoist, mentionable);
+                             });
+            QObject::connect(dialog, &huginn::ui::CommunityDialog::deleteRoleRequested, session,
+                             [session](const QString& roleId) { session->deleteRole(roleId); });
+            dialog->open();
+        });
     QObject::connect(&window, &MainWindow::channelSelected, session,
                      [session](const QString& channelId) { session->loadChannel(channelId); });
     QObject::connect(&window, &MainWindow::messageSubmitted, session,

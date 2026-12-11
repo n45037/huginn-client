@@ -136,9 +136,11 @@ public:
     bool saveMember(const QString& nestId, const QString& userId, const QByteArray& json,
                     QString* error = nullptr);
     [[nodiscard]] QVector<JsonRow> members(const QString& nestId, QString* error = nullptr) const;
+    bool deleteMember(const QString& nestId, const QString& userId, QString* error = nullptr);
     bool saveRole(const QString& nestId, const QString& roleId, const QByteArray& json,
                   QString* error = nullptr);
     [[nodiscard]] QVector<JsonRow> roles(const QString& nestId, QString* error = nullptr) const;
+    bool deleteRole(const QString& nestId, const QString& roleId, QString* error = nullptr);
     bool deleteRoom(const QString& nestId, const QString& roomId, QString* error = nullptr);
     bool deleteChannel(const QString& nestId, const QString& channelId, QString* error = nullptr);
 

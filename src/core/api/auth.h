@@ -19,6 +19,7 @@
 #include "core/api/api_error.h"
 
 #include <QDateTime>
+#include <QMetaType>
 #include <QString>
 #include <QUrl>
 
@@ -94,4 +95,15 @@ private:
 /// newline.
 [[nodiscard]] QByteArray canonicalAuthBytes(const QString& nestId, const QString& challenge);
 
+/// Parses the `token-pair` response used by verify, register, and refresh.
+/// The caller owns the public key; this helper validates everything else.
+[[nodiscard]] std::optional<AuthTokens> parseTokenPairJson(const QByteArray& body,
+                                                           const QUrl& origin, ApiError* error);
+
+/// Serializes a token pair for the secure store. The caller must zero the
+/// returned bytes after saving them.
+[[nodiscard]] QByteArray serializeTokenPairJson(const AuthTokens& tokens);
+
 } // namespace huginn::api
+
+Q_DECLARE_METATYPE(huginn::api::AuthTokens)

@@ -18,12 +18,15 @@
 
 #include "model/channel_tree_model.h"
 #include "model/chat_model.h"
+#include "model/member_list_model.h"
 #include "ui/chat/chat_delegate.h"
 #include "ui/dialogs/bookmarks_dialog.h"
 #include "ui/dialogs/settings_dialog.h"
 #include "ui/dialogs/voice_audio_dialog.h"
 #include "ui/tree/channel_tree_delegate.h"
+#include "ui/tree/member_list_delegate.h"
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
@@ -42,6 +45,7 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStatusBar>
@@ -54,6 +58,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -145,15 +150,26 @@ MainWindow::MainWindow(QString aboutText, QWidget* parent)
     layout->setSpacing(0);
 
     auto* splitter = new QSplitter(Qt::Horizontal, central);
+    mainSplitter_ = splitter;
     splitter->setObjectName(QStringLiteral("mainSplitter"));
     splitter->setChildrenCollapsible(false);
     splitter->addWidget(buildLeftPane());
     splitter->addWidget(buildRightPane());
+    splitter->addWidget(buildMemberPane());
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({300, 724});
+    splitter->setStretchFactor(2, 0);
     layout->addWidget(splitter);
     setCentralWidget(central);
+
+    QSettings settings;
+    memberWidth_ =
+        std::clamp(settings.value(QStringLiteral("window/memberListWidth"), 220).toInt(), 160, 420);
+    const bool memberVisible =
+        settings.value(QStringLiteral("window/memberListVisible"), true).toBool();
+    splitter->setSizes(
+        {300, 1024 - 300 - (memberVisible ? memberWidth_ : 0), memberVisible ? memberWidth_ : 0});
+    setMemberListVisible(memberVisible);
 
     buildStatusBar();
 
@@ -162,6 +178,14 @@ MainWindow::MainWindow(QString aboutText, QWidget* parent)
 }
 
 MainWindow::~MainWindow() {
+    QSettings settings;
+    settings.setValue(QStringLiteral("window/memberListVisible"), memberListVisible());
+    if (memberPane_ != nullptr && !memberPane_->isHidden() && mainSplitter_ != nullptr) {
+        const auto sizes = mainSplitter_->sizes();
+        if (sizes.size() == 3 && sizes.at(2) > 0) {
+            settings.setValue(QStringLiteral("window/memberListWidth"), sizes.at(2));
+        }
+    }
     qApp->removeEventFilter(this);
 }
 
@@ -207,6 +231,23 @@ void MainWindow::buildMenus() {
     auto* bookmarksInNest = nestMenu->addAction(tr("&Bookmarks…"));
     bookmarksInNest->setObjectName(QStringLiteral("nestBookmarksAction"));
     connect(bookmarksInNest, &QAction::triggered, this, &MainWindow::bookmarksRequested);
+    nestMenu->addSeparator();
+    manageCommunityAction_ = nestMenu->addAction(tr("Manage &community…"));
+    manageCommunityAction_->setObjectName(QStringLiteral("manageCommunityAction"));
+    manageCommunityAction_->setEnabled(false);
+    manageCommunityAction_->setToolTip(
+        tr("Manage rooms, channels, and roles when the nest allows it"));
+    connect(manageCommunityAction_, &QAction::triggered, this,
+            &MainWindow::manageCommunityRequested);
+
+    auto* viewMenu = menuBar()->addMenu(tr("&View"));
+    memberListAction_ = viewMenu->addAction(tr("&Member list"));
+    memberListAction_->setObjectName(QStringLiteral("memberListAction"));
+    memberListAction_->setCheckable(true);
+    memberListAction_->setChecked(true);
+    memberListAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
+    memberListAction_->setToolTip(tr("Show or hide the member list"));
+    connect(memberListAction_, &QAction::toggled, this, &MainWindow::setMemberListVisible);
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
     auto* identityAction = toolsMenu->addAction(tr("&Identity"));
@@ -249,6 +290,7 @@ void MainWindow::buildToolbar() {
     bookmarksAction->setObjectName(QStringLiteral("bookmarksToolbarAction"));
     bookmarksAction->setToolTip(tr("Open saved nests"));
     connect(bookmarksAction, &QAction::triggered, this, &MainWindow::bookmarksRequested);
+    toolbar->addAction(memberListAction_);
 
     nestBadge_ = new QLabel(tr("No nest"), toolbar);
     nestBadge_->setObjectName(QStringLiteral("nestBadge"));
@@ -263,7 +305,7 @@ void MainWindow::buildToolbar() {
         toolbar->addAction(style()->standardIcon(QStyle::SP_MediaVolumeMuted), tr("Mute"));
     muteAction_->setObjectName(QStringLiteral("muteAction"));
     muteAction_->setCheckable(true);
-    muteAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
+    muteAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U));
     muteAction_->setEnabled(false);
     muteAction_->setToolTip(tr("Join a voice channel to mute"));
     connect(muteAction_, &QAction::toggled, this, [this](bool checked) {
@@ -376,6 +418,71 @@ QWidget* MainWindow::buildRightPane() {
     tabs_->addTab(channelTab_, tr("Channel"));
     layout->addWidget(tabs_);
     return pane;
+}
+
+QWidget* MainWindow::buildMemberPane() {
+    memberPane_ = new QWidget(this);
+    memberPane_->setObjectName(QStringLiteral("memberPane"));
+    memberPane_->setMinimumWidth(160);
+    auto* layout = new QVBoxLayout(memberPane_);
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(4);
+
+    auto* title = new QLabel(tr("Members"), memberPane_);
+    title->setObjectName(QStringLiteral("memberPaneTitle"));
+    QFont titleFont = title->font();
+    titleFont.setBold(true);
+    title->setFont(titleFont);
+    layout->addWidget(title);
+
+    memberView_ = new QListView(memberPane_);
+    memberView_->setObjectName(QStringLiteral("memberList"));
+    memberView_->setAccessibleName(tr("Member list"));
+    memberModel_ = new huginn::model::MemberListModel(memberView_);
+    memberView_->setModel(memberModel_);
+    memberView_->setItemDelegate(new huginn::ui::MemberListDelegate(memberView_));
+    memberView_->setAlternatingRowColors(true);
+    memberView_->setUniformItemSizes(false);
+    memberView_->setSelectionMode(QAbstractItemView::SingleSelection);
+    memberView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layout->addWidget(memberView_, 1);
+    return memberPane_;
+}
+
+bool MainWindow::memberListVisible() const {
+    return memberPane_ != nullptr && !memberPane_->isHidden();
+}
+
+void MainWindow::setMemberListVisible(bool visible) {
+    if (memberPane_ == nullptr) {
+        return;
+    }
+    if (!visible && mainSplitter_ != nullptr) {
+        const auto sizes = mainSplitter_->sizes();
+        if (sizes.size() == 3 && sizes.at(2) > 0) {
+            memberWidth_ = sizes.at(2);
+        }
+    }
+    memberPane_->setVisible(visible);
+    if (memberListAction_ != nullptr && memberListAction_->isChecked() != visible) {
+        const QSignalBlocker blocker(memberListAction_);
+        memberListAction_->setChecked(visible);
+    }
+    if (visible && mainSplitter_ != nullptr) {
+        auto sizes = mainSplitter_->sizes();
+        if (sizes.size() == 3) {
+            sizes[2] = std::clamp(memberWidth_, 160, 420);
+            mainSplitter_->setSizes(sizes);
+        }
+    }
+    QSettings settings;
+    settings.setValue(QStringLiteral("window/memberListVisible"), visible);
+}
+
+void MainWindow::setManagementPermissions(bool canManageChannels, bool canManageRoles) {
+    if (manageCommunityAction_ != nullptr) {
+        manageCommunityAction_->setEnabled(canManageChannels || canManageRoles);
+    }
 }
 
 QWidget* MainWindow::buildServerTab() {
@@ -569,6 +676,10 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
     if (!active) {
         channelModel_->setCommunity({});
         channelModel_->clearVoiceRosters();
+        if (memberModel_ != nullptr) {
+            memberModel_->clearVoiceRosters();
+            memberModel_->setCommunity({});
+        }
         clearVoiceChannel();
         voiceRosters_.clear();
     } else if (!state.voiceChannelName.isEmpty()) {
@@ -617,6 +728,9 @@ void MainWindow::setShellState(const huginn::model::ShellState& state) {
 
 void MainWindow::setCommunity(const huginn::model::CommunityState& community) {
     community_ = community;
+    if (memberModel_ != nullptr) {
+        memberModel_->setCommunity(community);
+    }
     if (channelModel_ != nullptr) {
         channelModel_->setCommunity(community);
         channelTree_->expandAll();
@@ -743,6 +857,10 @@ void MainWindow::clearVoiceChannel() {
     voiceMuted_ = false;
     voiceDeafened_ = false;
     pushToTalkActive_ = false;
+    voiceRosters_.clear();
+    if (memberModel_ != nullptr) {
+        memberModel_->clearVoiceRosters();
+    }
     if (voiceLevel_ != nullptr) {
         voiceLevel_->setValue(0);
     }
@@ -752,6 +870,9 @@ void MainWindow::clearVoiceChannel() {
 void MainWindow::setVoiceRoster(const QString& channelId,
                                 const huginn::model::VoiceRoster& roster) {
     voiceRosters_[channelId] = roster;
+    if (memberModel_ != nullptr) {
+        memberModel_->setVoiceRoster(channelId, roster);
+    }
     if (channelModel_ != nullptr) {
         const auto before = channelModel_->indexForChannel(channelId);
         const int previousCount = before.isValid() ? channelModel_->rowCount(before) : -1;
@@ -973,8 +1094,9 @@ void MainWindow::showShortcuts() {
                              tr("Connect: Ctrl/Cmd+O\n"
                                 "Disconnect: Ctrl/Cmd+D\n"
                                 "Settings: Ctrl/Cmd+,\n"
-                                "Toggle microphone mute: Ctrl/Cmd+Shift+M\n"
+                                "Toggle microphone mute: Ctrl/Cmd+Shift+U\n"
                                 "Toggle deafen: Ctrl/Cmd+Shift+D\n"
+                                "Toggle member list: Ctrl/Cmd+Shift+M\n"
                                 "Push to talk: hold Ctrl/Cmd+Space\n"
                                 "Next tab: Ctrl+Tab\n"
                                 "Previous tab: Ctrl+Shift+Tab\n"

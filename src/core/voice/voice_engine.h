@@ -72,6 +72,9 @@ public:
     virtual void setDeafened(bool deafened) = 0;
     virtual void setServerMuted(bool muted) = 0;
     virtual void setServerDeafened(bool deafened) = 0;
+    /// Enables or disables the microphone track without tearing down the peer.
+    /// Used when a live role or member update changes `SPEAK`.
+    virtual void setCanSpeak(bool canSpeak) = 0;
     virtual void setTransmissionMode(TransmissionMode mode) = 0;
     virtual void setPushToTalkActive(bool active) = 0;
     virtual void setMicrophoneLevelCallback(std::function<void(double)> callback) = 0;

@@ -17,7 +17,9 @@
 #pragma once
 
 #include "core/api/api_error.h"
+#include "core/api/auth.h"
 
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -139,6 +141,37 @@ public:
 
     void fetchCommunity(const QUrl& apiBaseUrl, const QString& accessToken,
                         std::function<void(ApiCommunity, ApiError)> callback);
+
+    /// Exchanges a refresh token. The caller persists the rotated pair and
+    /// updates the gateway; this class never stores tokens.
+    void refreshAuth(const QUrl& apiBaseUrl, const QUrl& origin, const QString& refreshToken,
+                     std::function<void(AuthTokens, ApiError)> callback);
+
+    using RoomCallback = std::function<void(ApiRoom, ApiError)>;
+    using ChannelCallback = std::function<void(ApiChannel, ApiError)>;
+    using RoleCallback = std::function<void(ApiRole, ApiError)>;
+    using DoneCallback = std::function<void(ApiError)>;
+
+    void createRoom(const QUrl& apiBaseUrl, const QString& accessToken, const QJsonObject& body,
+                    RoomCallback callback);
+    void updateRoom(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roomId,
+                    const QJsonObject& body, RoomCallback callback);
+    void deleteRoom(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roomId,
+                    DoneCallback callback);
+
+    void createChannel(const QUrl& apiBaseUrl, const QString& accessToken, const QJsonObject& body,
+                       ChannelCallback callback);
+    void updateChannel(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
+                       const QJsonObject& body, ChannelCallback callback);
+    void deleteChannel(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
+                       DoneCallback callback);
+
+    void createRole(const QUrl& apiBaseUrl, const QString& accessToken, const QJsonObject& body,
+                    RoleCallback callback);
+    void updateRole(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roleId,
+                    const QJsonObject& body, RoleCallback callback);
+    void deleteRole(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roleId,
+                    DoneCallback callback);
 
     void fetchMessages(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
                        int limit, std::function<void(QVector<ApiMessage>, ApiError)> callback);

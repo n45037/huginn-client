@@ -262,6 +262,7 @@ public:
         deafened_.store(config_.selfDeaf);
         serverMute_.store(config_.serverMute);
         serverDeaf_.store(config_.serverDeaf);
+        canSpeak_.store(config_.canSpeak);
         mode_.store(config_.transmissionMode);
     }
 
@@ -323,6 +324,13 @@ public:
         serverDeaf_.store(deafened);
         if (signalingThread_ != nullptr) {
             signalingThread_->BlockingCall([this] { applyRemoteGateImpl(); });
+        }
+    }
+
+    void setCanSpeak(bool canSpeak) override {
+        canSpeak_.store(canSpeak);
+        if (signalingThread_ != nullptr) {
+            signalingThread_->BlockingCall([this] { applyCanSpeakImpl(); });
         }
     }
 
@@ -574,6 +582,10 @@ private:
                 }
                 localOfferPending_ = false;
                 applySenderPolicyImpl();
+                if (speakReofferPending_) {
+                    speakReofferPending_ = false;
+                    createOffer();
+                }
             },
             [this](const QString& message) { fail(false, message); });
         peer_->SetRemoteDescription(std::move(description), observer);
@@ -646,6 +658,101 @@ private:
     void applyLocalGate() {
         std::lock_guard<std::mutex> lock(gateMutex_);
         applyLocalGateLocked();
+    }
+
+    void applyCanSpeakImpl() {
+        if (peer_ == nullptr) {
+            return;
+        }
+        const bool speak = canSpeak_.load();
+        if (speak && track_ == nullptr) {
+            auto source = factory_->CreateAudioSource(webrtc::AudioOptions());
+            auto track = factory_->CreateAudioTrack(QStringLiteral("huginn-audio").toStdString(),
+                                                    source.get());
+            if (track == nullptr) {
+                fail(false, QStringLiteral("The microphone track could not be created."));
+                return;
+            }
+            webrtc::scoped_refptr<webrtc::RtpTransceiverInterface> transceiver;
+            for (const auto& candidate : peer_->GetTransceivers()) {
+                if (candidate != nullptr && candidate->media_type() == webrtc::MediaType::AUDIO &&
+                    candidate->sender() != nullptr) {
+                    transceiver = candidate;
+                    break;
+                }
+            }
+            if (transceiver != nullptr) {
+                if (!transceiver->sender()->SetTrack(track.get())) {
+                    fail(false, QStringLiteral("The microphone track could not be attached."));
+                    return;
+                }
+                const auto changed =
+                    transceiver->SetDirectionWithError(webrtc::RtpTransceiverDirection::kSendRecv);
+                if (!changed.ok()) {
+                    transceiver->sender()->SetTrack(nullptr);
+                    fail(false, QStringLiteral("The microphone could not be enabled."));
+                    return;
+                }
+            } else {
+                webrtc::RtpTransceiverInit init;
+                init.direction = webrtc::RtpTransceiverDirection::kSendRecv;
+                auto added = peer_->AddTransceiver(webrtc::MediaType::AUDIO, init);
+                if (!added.ok()) {
+                    fail(false, QStringLiteral("The microphone could not be enabled."));
+                    return;
+                }
+                transceiver = added.value();
+                if (!transceiver->sender()->SetTrack(track.get())) {
+                    fail(false, QStringLiteral("The microphone track could not be attached."));
+                    return;
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lock(gateMutex_);
+                source_ = source;
+                track_ = track;
+                applyLocalGateLocked();
+            }
+            auto sink =
+                std::make_unique<LocalAudioSink>([this](double level) { onLocalLevel(level); });
+            source->AddSink(sink.get());
+            localSink_ = std::move(sink);
+            if (localOfferPending_) {
+                speakReofferPending_ = true;
+            } else {
+                createOffer();
+            }
+            return;
+        }
+        if (!speak && track_ != nullptr) {
+            for (const auto& candidate : peer_->GetTransceivers()) {
+                if (candidate == nullptr || candidate->sender() == nullptr ||
+                    candidate->sender()->track() != track_.get()) {
+                    continue;
+                }
+                candidate->sender()->SetTrack(nullptr);
+                candidate->SetDirectionWithError(webrtc::RtpTransceiverDirection::kRecvOnly);
+                break;
+            }
+            std::unique_ptr<LocalAudioSink> sink;
+            webrtc::scoped_refptr<webrtc::AudioSourceInterface> source;
+            {
+                std::lock_guard<std::mutex> lock(gateMutex_);
+                sink = std::move(localSink_);
+                source = source_;
+                track_ = nullptr;
+                source_ = nullptr;
+            }
+            if (sink != nullptr && source != nullptr) {
+                source->RemoveSink(sink.get());
+            }
+            sink.reset();
+            if (localOfferPending_) {
+                speakReofferPending_ = true;
+            } else {
+                createOffer();
+            }
+        }
     }
 
     void applyLocalGateLocked() {
@@ -743,6 +850,7 @@ private:
     std::atomic<bool> deafened_{false};
     std::atomic<bool> serverMute_{false};
     std::atomic<bool> serverDeaf_{false};
+    std::atomic<bool> canSpeak_{true};
     std::atomic<bool> pushToTalkActive_{false};
     std::atomic<TransmissionMode> mode_{TransmissionMode::Continuous};
     std::atomic<bool> voiceActive_{false};
@@ -751,6 +859,7 @@ private:
     QString pendingOfferId_;
     QString activeNegotiationId_;
     bool localOfferPending_ = false;
+    bool speakReofferPending_ = false;
     std::atomic<bool> closed_{false};
 };
 

@@ -46,6 +46,10 @@ public:
     /// Starts the first connection. Reconnects are automatic until `stop`.
     void start(const api::NestDiscovery& discovery, const api::AuthTokens& tokens);
 
+    /// Replaces the tokens used by the next IDENTIFY. A connected socket keeps
+    /// its current session; the refreshed pair is used on the next reconnect.
+    void updateTokens(const api::AuthTokens& tokens);
+
     /// Closes normally and stops reconnecting.
     void stop();
 

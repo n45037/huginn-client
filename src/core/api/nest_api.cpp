@@ -52,6 +52,18 @@ QUrl endpoint(const QUrl& base, const QString& path, const QString& cursor) {
     return url;
 }
 
+QUrl mutationUrl(const QUrl& base, const QString& path) {
+    QUrl url = base;
+    QString basePath = url.path();
+    while (basePath.endsWith(QLatin1Char('/'))) {
+        basePath.chop(1);
+    }
+    url.setPath(basePath + path);
+    url.setQuery(QString());
+    url.setFragment(QString());
+    return url;
+}
+
 struct Pager {
     HttpClient* client = nullptr;
     QUrl base;
@@ -161,6 +173,45 @@ void NestApi::fetchMessages(const QUrl& apiBaseUrl, const QString& accessToken,
 }
 
 namespace {
+
+ApiRoom parseRoom(const nlohmann::json& item) {
+    ApiRoom room;
+    room.id = QString::fromStdString(item.at("id").get<std::string>());
+    room.name = QString::fromStdString(item.at("name").get<std::string>());
+    room.position = item.value("position", 0);
+    return room;
+}
+
+ApiChannel parseChannel(const nlohmann::json& item) {
+    ApiChannel channel;
+    channel.id = QString::fromStdString(item.at("id").get<std::string>());
+    channel.roomId = QString::fromStdString(item.at("room_id").get<std::string>());
+    channel.type = QString::fromStdString(item.at("type").get<std::string>());
+    channel.name = QString::fromStdString(item.at("name").get<std::string>());
+    if (item.contains("topic") && item["topic"].is_string()) {
+        channel.topic = QString::fromStdString(item["topic"].get<std::string>());
+    }
+    channel.position = item.value("position", 0);
+    channel.nsfw = item.value("nsfw", false);
+    channel.slowmodeSeconds = item.value("slowmode_seconds", 0);
+    return channel;
+}
+
+ApiRole parseRole(const nlohmann::json& item) {
+    ApiRole role;
+    role.id = QString::fromStdString(item.at("id").get<std::string>());
+    role.name = QString::fromStdString(item.at("name").get<std::string>());
+    if (item.contains("color") && item["color"].is_string()) {
+        role.color = QString::fromStdString(item["color"].get<std::string>());
+    }
+    role.permissions =
+        QString::fromStdString(item.at("permissions").get<std::string>()).toULongLong();
+    role.position = item.value("position", 0);
+    role.hoist = item.value("hoist", false);
+    role.mentionable = item.value("mentionable", false);
+    role.isDefault = item.value("is_default", false);
+    return role;
+}
 
 ApiVoiceSession parseVoiceSession(const nlohmann::json& document) {
     ApiVoiceSession session;
@@ -457,6 +508,183 @@ void NestApi::fetchCommunity(const QUrl& apiBaseUrl, const QString& accessToken,
                                 });
                         });
                 });
+        });
+}
+
+void NestApi::refreshAuth(const QUrl& apiBaseUrl, const QUrl& origin, const QString& refreshToken,
+                          std::function<void(AuthTokens, ApiError)> callback) {
+    QJsonObject body;
+    body[QStringLiteral("refresh_token")] = refreshToken;
+    client_.postJson(mutationUrl(apiBaseUrl, QStringLiteral("/auth/refresh")),
+                     QJsonDocument(body).toJson(QJsonDocument::Compact), {},
+                     [callback = std::move(callback), origin](HttpResponse response) mutable {
+                         if (!response.ok()) {
+                             callback({}, response.error);
+                             return;
+                         }
+                         ApiError error;
+                         auto tokens = parseTokenPairJson(response.body, origin, &error);
+                         if (!tokens.has_value()) {
+                             callback({}, std::move(error));
+                             return;
+                         }
+                         callback(std::move(*tokens), ApiError{});
+                     });
+}
+
+void NestApi::createRoom(const QUrl& apiBaseUrl, const QString& accessToken,
+                         const QJsonObject& body, RoomCallback callback) {
+    client_.postJson(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/rooms")),
+        QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                callback(parseRoom(nlohmann::json::parse(response.body.constData())), ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable room.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::updateRoom(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roomId,
+                         const QJsonObject& body, RoomCallback callback) {
+    client_.patchJson(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/rooms/") + roomId),
+        QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                callback(parseRoom(nlohmann::json::parse(response.body.constData())), ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable room.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::deleteRoom(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roomId,
+                         DoneCallback callback) {
+    client_.deleteResource(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/rooms/") + roomId), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            callback(response.ok() || response.status == 204 ? ApiError{} : response.error);
+        });
+}
+
+void NestApi::createChannel(const QUrl& apiBaseUrl, const QString& accessToken,
+                            const QJsonObject& body, ChannelCallback callback) {
+    client_.postJson(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/channels")),
+        QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                callback(parseChannel(nlohmann::json::parse(response.body.constData())),
+                         ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable channel.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::updateChannel(const QUrl& apiBaseUrl, const QString& accessToken,
+                            const QString& channelId, const QJsonObject& body,
+                            ChannelCallback callback) {
+    client_.patchJson(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/channels/") + channelId),
+        QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                callback(parseChannel(nlohmann::json::parse(response.body.constData())),
+                         ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable channel.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::deleteChannel(const QUrl& apiBaseUrl, const QString& accessToken,
+                            const QString& channelId, DoneCallback callback) {
+    client_.deleteResource(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/channels/") + channelId),
+        accessToken.toUtf8(), [callback = std::move(callback)](HttpResponse response) mutable {
+            callback(response.ok() || response.status == 204 ? ApiError{} : response.error);
+        });
+}
+
+void NestApi::createRole(const QUrl& apiBaseUrl, const QString& accessToken,
+                         const QJsonObject& body, RoleCallback callback) {
+    client_.postJson(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/roles")),
+        QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                callback(parseRole(nlohmann::json::parse(response.body.constData())), ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable role.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::updateRole(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roleId,
+                         const QJsonObject& body, RoleCallback callback) {
+    client_.patchJson(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/roles/") + roleId),
+        QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                callback(parseRole(nlohmann::json::parse(response.body.constData())), ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable role.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::deleteRole(const QUrl& apiBaseUrl, const QString& accessToken, const QString& roleId,
+                         DoneCallback callback) {
+    client_.deleteResource(
+        mutationUrl(apiBaseUrl, QStringLiteral("/nest/roles/") + roleId), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            callback(response.ok() || response.status == 204 ? ApiError{} : response.error);
         });
 }
 

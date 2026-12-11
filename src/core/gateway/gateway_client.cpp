@@ -222,6 +222,10 @@ void GatewayClient::start(const api::NestDiscovery& discovery, const api::AuthTo
     attemptConnect();
 }
 
+void GatewayClient::updateTokens(const api::AuthTokens& tokens) {
+    tokens_ = tokens;
+}
+
 void GatewayClient::stop() {
     started_ = false;
     stopping_ = true;

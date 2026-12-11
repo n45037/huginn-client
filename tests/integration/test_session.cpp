@@ -119,6 +119,59 @@ QJsonObject messageData() {
     return data;
 }
 
+QJsonObject memberEventData(const QString& userId, const QString& displayName, bool owner,
+                            const QStringList& roles = {}, const QString& nickname = {}) {
+    QJsonObject user;
+    user[QStringLiteral("id")] = userId;
+    user[QStringLiteral("display_name")] = displayName;
+    QJsonObject data;
+    data[QStringLiteral("user")] = user;
+    data[QStringLiteral("nickname")] =
+        nickname.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(nickname);
+    data[QStringLiteral("roles")] = QJsonArray::fromStringList(roles);
+    data[QStringLiteral("is_owner")] = owner;
+    data[QStringLiteral("joined_at")] = QString::fromLatin1(fakegateway::kTimestamp);
+    return data;
+}
+
+QJsonObject roleEventData(const QString& id, const QString& name, const QString& color,
+                          const QString& permissions, int position, bool isDefault = false) {
+    QJsonObject data;
+    data[QStringLiteral("id")] = id;
+    data[QStringLiteral("name")] = name;
+    data[QStringLiteral("color")] = color;
+    data[QStringLiteral("permissions")] = permissions;
+    data[QStringLiteral("position")] = position;
+    data[QStringLiteral("hoist")] = true;
+    data[QStringLiteral("mentionable")] = true;
+    data[QStringLiteral("is_default")] = isDefault;
+    data[QStringLiteral("created_at")] = QString::fromLatin1(fakegateway::kTimestamp);
+    return data;
+}
+
+void routeEmptyCommunity(FakeHttpServer& http) {
+    for (const char* path : {"/api/v1/nest/rooms", "/api/v1/nest/channels", "/api/v1/nest/members",
+                             "/api/v1/nest/roles"}) {
+        http.routeJson("GET", QString::fromLatin1(path), "{\"items\":[]}");
+    }
+}
+
+QByteArray tokenPair(const QString& accessToken, const QString& refreshToken) {
+    QJsonObject user;
+    user[QStringLiteral("id")] = QString::fromLatin1(fakegateway::kUserId);
+    user[QStringLiteral("display_name")] = QStringLiteral("Ada");
+    QJsonObject document;
+    document[QStringLiteral("token_type")] = QStringLiteral("Bearer");
+    document[QStringLiteral("access_token")] = accessToken;
+    document[QStringLiteral("refresh_token")] = refreshToken;
+    document[QStringLiteral("access_expires_at")] =
+        QDateTime::currentDateTimeUtc().addSecs(15 * 60).toString(Qt::ISODateWithMs);
+    document[QStringLiteral("refresh_expires_at")] =
+        QDateTime::currentDateTimeUtc().addDays(30).toString(Qt::ISODateWithMs);
+    document[QStringLiteral("user")] = user;
+    return QJsonDocument(document).toJson(QJsonDocument::Compact);
+}
+
 } // namespace
 
 class SessionTest final : public QObject {
@@ -135,6 +188,9 @@ private slots:
     void loadsAndSavesVoicePreferences();
     void bookmarksRoundTrip();
     void fatalVoiceErrorLeaves();
+    void appliesCommunityEvents();
+    void refreshesTokensAndReidentifies();
+    void managesCommunityWithPermissions();
 };
 
 void SessionTest::persistsDispatchAndAcknowledges() {
@@ -636,6 +692,228 @@ void SessionTest::fatalVoiceErrorLeaves() {
     QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
     QTRY_VERIFY_WITH_TIMEOUT(deleted, 5000);
     QVERIFY(!errors.isEmpty());
+    session.stop();
+}
+
+void SessionTest::appliesCommunityEvents() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    routeEmptyCommunity(http);
+
+    const auto discovery = fakegateway::makeDiscovery(
+        gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1")));
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy community(&session, &huginn::session::SessionController::communityChanged);
+    const auto lastState = [&community]() {
+        return community.last().at(0).value<huginn::model::CommunityState>();
+    };
+    session.start(discovery, fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    // READY always requests a resync. Wait for the initial cached snapshot,
+    // the cleared snapshot, and both synchronizations to settle.
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+
+    gateway.send(fakegateway::dispatchMessage(1, QStringLiteral("member.add"),
+                                              memberEventData(QStringLiteral("usr_other"),
+                                                              QStringLiteral("Grace"), false, {},
+                                                              QStringLiteral("Amazing Grace"))));
+    QTRY_VERIFY_WITH_TIMEOUT(!community.isEmpty() && lastState().members.size() == 1, 5000);
+    auto state = lastState();
+    QCOMPARE(state.members.at(0).userId, QStringLiteral("usr_other"));
+    QCOMPARE(state.members.at(0).nickname, QStringLiteral("Amazing Grace"));
+    QCOMPARE(state.members.at(0).presence, QStringLiteral("offline"));
+
+    gateway.send(fakegateway::dispatchMessage(
+        2, QStringLiteral("role.create"),
+        roleEventData(QStringLiteral("role_mod"), QStringLiteral("Moderator"),
+                      QStringLiteral("#3BA55D"), QStringLiteral("1106"), 10)));
+    QTRY_VERIFY_WITH_TIMEOUT(!community.isEmpty() && lastState().roles.size() == 1, 5000);
+    state = lastState();
+    QCOMPARE(state.roles.at(0).permissions, quint64(1106));
+
+    gateway.send(fakegateway::dispatchMessage(
+        3, QStringLiteral("presence.update"),
+        QJsonObject{{QStringLiteral("user_id"), QStringLiteral("usr_other")},
+                    {QStringLiteral("status"), QStringLiteral("online")}}));
+    QTRY_VERIFY_WITH_TIMEOUT(!community.isEmpty() && !lastState().members.isEmpty() &&
+                                 lastState().members.at(0).presence == QStringLiteral("online"),
+                             5000);
+
+    gateway.send(fakegateway::dispatchMessage(
+        4, QStringLiteral("role.update"),
+        roleEventData(QStringLiteral("role_mod"), QStringLiteral("Moderator"),
+                      QStringLiteral("#EB459E"), QStringLiteral("1024"), 20)));
+    QTRY_VERIFY_WITH_TIMEOUT(!community.isEmpty() && !lastState().roles.isEmpty() &&
+                                 lastState().roles.at(0).color == QStringLiteral("#EB459E"),
+                             5000);
+    state = lastState();
+    QCOMPARE(state.roles.at(0).position, 20);
+
+    gateway.send(fakegateway::dispatchMessage(
+        5, QStringLiteral("member.remove"),
+        QJsonObject{{QStringLiteral("user_id"), QStringLiteral("usr_other")}}));
+    QTRY_VERIFY_WITH_TIMEOUT(!community.isEmpty() && lastState().members.isEmpty(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(gateway.lastAck >= 5, 5000);
+
+    session.stop();
+    huginn::store::Database database;
+    QString error;
+    QVERIFY2(database.open(dir.path() + QStringLiteral("/cache.sqlite"), &error),
+             qPrintable(error));
+    QVERIFY(database.members(discovery.nestId).isEmpty());
+    QCOMPARE(database.roles(discovery.nestId).size(), 1);
+}
+
+void SessionTest::refreshesTokensAndReidentifies() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    routeEmptyCommunity(http);
+    int refreshCalls = 0;
+    http.route("POST", "/api/v1/auth/refresh",
+               [&refreshCalls](const FakeHttpServer::Request& request) {
+                   ++refreshCalls;
+                   Q_UNUSED(request);
+                   FakeHttpServer::Response response;
+                   response.body = tokenPair(QStringLiteral("refreshed-access-token-000002"),
+                                             QStringLiteral("refreshed-refresh-token-000002"));
+                   return response;
+               });
+
+    auto tokens = fakegateway::makeTokens();
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    tokens.accessExpiresAt = now.addSecs(61);
+    tokens.refreshExpiresAt = now.addDays(30);
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy refreshed(&session, &huginn::session::SessionController::tokensRefreshed);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  tokens);
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+
+    QTRY_COMPARE_WITH_TIMEOUT(refreshed.size(), 1, 5000);
+    const auto renewed = refreshed.at(0).at(0).value<huginn::api::AuthTokens>();
+    QCOMPARE(renewed.accessToken, QStringLiteral("refreshed-access-token-000002"));
+    QVERIFY(refreshCalls >= 1);
+
+    gateway.close(4002, QStringLiteral("token_expired"));
+    QTRY_VERIFY_WITH_TIMEOUT(gateway.connections >= 2, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(gateway.identifies.size() >= 2, 5000);
+    QCOMPARE(gateway.identifies.last().value(QStringLiteral("token")).toString(),
+             QStringLiteral("refreshed-access-token-000002"));
+    session.stop();
+}
+
+void SessionTest::managesCommunityWithPermissions() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    routeEmptyCommunity(http);
+
+    QByteArray roomBody;
+    QByteArray channelBody;
+    QByteArray roleBody;
+    http.route("POST", "/api/v1/nest/rooms", [&roomBody](const FakeHttpServer::Request& request) {
+        roomBody = request.body;
+        FakeHttpServer::Response response;
+        response.status = 201;
+        response.body = "{\"id\":\"rm_new\",\"name\":\"Ops\",\"position\":3}";
+        return response;
+    });
+    http.route("POST", "/api/v1/nest/channels",
+               [&channelBody](const FakeHttpServer::Request& request) {
+                   channelBody = request.body;
+                   FakeHttpServer::Response response;
+                   response.status = 201;
+                   response.body = "{\"id\":\"chn_new\",\"room_id\":\"rm_new\",\"type\":\"voice\","
+                                   "\"name\":\"Lounge\",\"topic\":\"Topic\",\"position\":2,"
+                                   "\"nsfw\":true,\"slowmode_seconds\":30}";
+                   return response;
+               });
+    http.route("POST", "/api/v1/nest/roles", [&roleBody](const FakeHttpServer::Request& request) {
+        roleBody = request.body;
+        FakeHttpServer::Response response;
+        response.status = 201;
+        response.body = "{\"id\":\"role_new\",\"name\":\"Moderator\","
+                        "\"color\":\"#3BA55D\",\"permissions\":\"1106\","
+                        "\"position\":10,\"hoist\":true,\"mentionable\":true,"
+                        "\"is_default\":false}";
+        return response;
+    });
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy community(&session, &huginn::session::SessionController::communityChanged);
+    QSignalSpy errors(&session, &huginn::session::SessionController::errorOccurred);
+    QSignalSpy management(&session,
+                          &huginn::session::SessionController::managementPermissionsChanged);
+    const auto lastState = [&community]() {
+        return community.last().at(0).value<huginn::model::CommunityState>();
+    };
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+
+    gateway.send(fakegateway::dispatchMessage(
+        1, QStringLiteral("member.add"),
+        memberEventData(QString::fromLatin1(fakegateway::kUserId), QStringLiteral("Ada"), true)));
+    QTRY_VERIFY_WITH_TIMEOUT(!community.isEmpty() && lastState().members.size() == 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!management.isEmpty() && management.last().at(0).toBool(), 5000);
+    QCOMPARE(management.last().at(1).toBool(), true);
+
+    session.createRoom(QStringLiteral("Ops"), 3);
+    QTRY_VERIFY_WITH_TIMEOUT(!roomBody.isEmpty(), 5000);
+    auto body = QJsonDocument::fromJson(roomBody).object();
+    QCOMPARE(body.value(QStringLiteral("name")).toString(), QStringLiteral("Ops"));
+    QCOMPARE(body.value(QStringLiteral("position")).toInt(), 3);
+
+    session.createChannel(QStringLiteral("rm_new"), QStringLiteral("voice"),
+                          QStringLiteral("Lounge"), QStringLiteral("Topic"), 2, true, 30);
+    QTRY_VERIFY_WITH_TIMEOUT(!channelBody.isEmpty(), 5000);
+    body = QJsonDocument::fromJson(channelBody).object();
+    QCOMPARE(body.value(QStringLiteral("room_id")).toString(), QStringLiteral("rm_new"));
+    QCOMPARE(body.value(QStringLiteral("type")).toString(), QStringLiteral("voice"));
+    QCOMPARE(body.value(QStringLiteral("nsfw")).toBool(), true);
+    QCOMPARE(body.value(QStringLiteral("slowmode_seconds")).toInt(), 30);
+
+    session.createRole(QStringLiteral("Moderator"), QStringLiteral("#3BA55D"), 1106, 10, true,
+                       true);
+    QTRY_VERIFY_WITH_TIMEOUT(!roleBody.isEmpty(), 5000);
+    body = QJsonDocument::fromJson(roleBody).object();
+    QCOMPARE(body.value(QStringLiteral("name")).toString(), QStringLiteral("Moderator"));
+    QCOMPARE(body.value(QStringLiteral("permissions")).toString(), QStringLiteral("1106"));
+    QCOMPARE(body.value(QStringLiteral("hoist")).toBool(), true);
+
+    QTRY_VERIFY_WITH_TIMEOUT(!community.isEmpty() && lastState().rooms.size() == 1 &&
+                                 lastState().channels.size() == 1 && lastState().roles.size() == 1,
+                             5000);
+    const auto state = lastState();
+    QCOMPARE(state.rooms.last().name, QStringLiteral("Ops"));
+    QCOMPARE(state.channels.at(0).slowmodeSeconds, 30);
+    QCOMPARE(state.roles.size(), 1);
+
+    gateway.send(fakegateway::dispatchMessage(
+        2, QStringLiteral("member.update"),
+        memberEventData(QString::fromLatin1(fakegateway::kUserId), QStringLiteral("Ada"), false)));
+    QTRY_VERIFY_WITH_TIMEOUT(!management.isEmpty() && !management.last().at(0).toBool(), 5000);
+
+    const int errorsBefore = errors.size();
+    const QByteArray roomsBefore = roomBody;
+    session.createRoom(QStringLiteral("Denied"), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(errors.size() > errorsBefore, 5000);
+    QCOMPARE(roomBody, roomsBefore);
     session.stop();
 }
 

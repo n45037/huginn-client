@@ -276,6 +276,15 @@ QByteArray canonicalAuthBytes(const QString& nestId, const QString& challenge) {
     return (QStringLiteral("HUGINN-AUTH-V1\n") + nestId + QLatin1Char('\n') + challenge).toUtf8();
 }
 
+std::optional<AuthTokens> parseTokenPairJson(const QByteArray& body, const QUrl& origin,
+                                             ApiError* error) {
+    return parseTokenPair(body, origin, error);
+}
+
+QByteArray serializeTokenPairJson(const AuthTokens& tokens) {
+    return serializeTokens(tokens);
+}
+
 NestAuth::NestAuth(HttpClient& client, const identity::Identity& identity,
                    identity::SecureStore& store)
     : client_(client), identity_(identity), store_(store) {}

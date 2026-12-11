@@ -17,6 +17,7 @@
 #include "model/channel_tree_model.h"
 #include "model/chat_model.h"
 #include "model/community_state.h"
+#include "model/member_list_model.h"
 #include "model/shell_state.h"
 #include "ui/main_window.h"
 #include "ui/theme.h"
@@ -30,6 +31,7 @@
 #include <QListView>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QTest>
@@ -242,6 +244,7 @@ private slots:
     void composerSendsAndEmitsDrafts();
     void voiceControlsAndRoster();
     void incomingMessagesMarkUnread();
+    void memberListPaneTogglesAndManages();
     void screenshots_data();
     void screenshots();
 };
@@ -530,6 +533,57 @@ void MainWindowTest::incomingMessagesMarkUnread() {
     QVERIFY(!offTopic.data(huginn::model::ChannelTreeModel::MentionedRole).toBool());
 }
 
+void MainWindowTest::memberListPaneTogglesAndManages() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    QSettings settings;
+    settings.clear();
+    MainWindow window(QStringLiteral("about"));
+    window.setShellState(connectedState());
+    window.setCommunity(communityForTest());
+    window.show();
+    QCoreApplication::processEvents();
+
+    auto* pane = window.findChild<QWidget*>(QStringLiteral("memberPane"));
+    auto* view = window.findChild<QListView*>(QStringLiteral("memberList"));
+    auto* toggle = window.findChild<QAction*>(QStringLiteral("memberListAction"));
+    auto* manage = window.findChild<QAction*>(QStringLiteral("manageCommunityAction"));
+    auto* mute = window.findChild<QAction*>(QStringLiteral("muteAction"));
+    QVERIFY(pane);
+    QVERIFY(view);
+    QVERIFY(toggle);
+    QVERIFY(manage);
+    QVERIFY(mute);
+    QVERIFY(window.memberListVisible());
+    QVERIFY(pane->isVisible());
+    QCOMPARE(view->model()->rowCount(), 3);
+    QCOMPARE(view->model()->index(1, 0).data(huginn::model::MemberListModel::NameRole).toString(),
+             QStringLiteral("Ada"));
+    QCOMPARE(toggle->shortcut(), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
+    QCOMPARE(mute->shortcut(), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U));
+
+    toggle->trigger();
+    QVERIFY(!window.memberListVisible());
+    QVERIFY(!pane->isVisible());
+    QVERIFY(!toggle->isChecked());
+
+    toggle->trigger();
+    QVERIFY(window.memberListVisible());
+    QVERIFY(pane->isVisible());
+    QVERIFY(toggle->isChecked());
+
+    QVERIFY(!manage->isEnabled());
+    window.setManagementPermissions(true, false);
+    QVERIFY(manage->isEnabled());
+    window.setManagementPermissions(false, true);
+    QVERIFY(manage->isEnabled());
+    window.setManagementPermissions(false, false);
+    QVERIFY(!manage->isEnabled());
+    window.setManagementPermissions(true, true);
+    QSignalSpy manageSpy(&window, &MainWindow::manageCommunityRequested);
+    manage->trigger();
+    QCOMPARE(manageSpy.count(), 1);
+}
+
 void MainWindowTest::screenshots_data() {
     QTest::addColumn<QString>("name");
     QTest::addColumn<int>("theme");
@@ -570,14 +624,6 @@ void MainWindowTest::screenshots() {
         window.setVoiceRoster(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"),
                               voiceRosterForTest());
         window.setVoiceChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"), false, false);
-        if (auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"))) {
-            if (auto* model = qobject_cast<huginn::model::ChannelTreeModel*>(tree->model())) {
-                const auto idx =
-                    model->indexForChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"));
-                qWarning() << "general unread"
-                           << idx.data(huginn::model::ChannelTreeModel::UnreadCountRole);
-            }
-        }
     }
     window.show();
     QCoreApplication::processEvents();
