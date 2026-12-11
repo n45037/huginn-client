@@ -631,7 +631,7 @@ ctest --test-dir build/voice --output-on-failure
 | C11 Voice user experience | complete | `52b9a42` |
 | C12 Settings, notifications, bookmarks | complete | `bbcb480` |
 | C13 Performance, polish, packaging | complete | `1bf9086` |
-| C14 Client guide and release readiness | complete | pending docs commit |
+| C14 Client guide and release readiness | complete | `6204141` |
 
 ## Session log (newest first)
 
