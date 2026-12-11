@@ -140,6 +140,7 @@ signals:
     void errorOccurred(const QString& message);
 
 private:
+    bool ensureCacheOpen();
     void persistDispatch(qint64 sequence, const QString& event, const QJsonObject& data);
     void startVoicePeer();
     void stopVoicePeer();

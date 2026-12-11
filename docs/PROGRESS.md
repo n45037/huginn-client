@@ -1,14 +1,17 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (post-C14 heartbeat reconnect fix)
+Updated: 2026-12-11 by OpenCode (post-C14 heartbeat and bookmark fixes)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — post-C14 gateway heartbeat fix: the client now
-  answers every server `HEARTBEAT` with the durable acknowledged sequence and
-  paces client heartbeat frames at least one second apart. An idle connection
-  no longer gets closed with `4008`/`4009` and reconnected.
-- **Previous session:** 2026-12-11 — C14 client guide and release readiness: the
+- **Last session:** 2026-12-11 — post-C14 bookmark lifetime fix: the local cache
+  is now reopened on demand for bookmark reads and removals, so saved nests stay
+  visible after a disconnect or an app restart without a connection.
+- **Previous session:** 2026-12-11 — post-C14 gateway heartbeat fix: the client
+  now answers every server `HEARTBEAT` with the durable acknowledged sequence
+  and paces client heartbeat frames at least one second apart. An idle
+  connection no longer gets closed with `4008`/`4009` and reconnected.
+- **Earlier session:** 2026-12-11 — C14 client guide and release readiness: the
   guide and implementation map now describe the C++/Qt client, ADR 0009 is
   accepted, and the 0.1.0 checklist is complete.
 - **Current chunk:** C14 — Client guide and release readiness. **Status:
@@ -18,6 +21,12 @@ Updated: 2026-12-11 by OpenCode (post-C14 heartbeat reconnect fix)
   create and push `v0.1.0` as a human release action; the tag workflow drafts
   the release. Do not tag from an unattended session.
 - **Next:** 0.1.0 release review and tag.
+- **Bookmark fix:** `SessionController::ensureCacheOpen()` reopens
+  `cache.sqlite` for local-only bookmark reads and removals. Previously
+  `stop()` closed the database and `requestBookmarks()` returned an empty list,
+  so a saved nest disappeared from Bookmarks after disconnect. The
+  `bookmarksRoundTrip` test now verifies reading and removing bookmarks after
+  `stop()`.
 - **Heartbeat fix:** `GatewayClient` now answers every server `HEARTBEAT`,
   including when `last_seq` has not advanced. The ack carries
   `acknowledgedSequence_`, not `lastSequence_`, and the client never sends two
@@ -34,9 +43,9 @@ Updated: 2026-12-11 by OpenCode (post-C14 heartbeat reconnect fix)
   - `make test`: 24 of 24 Qt Test targets pass, including the chat model,
     tree model, nest API, store, session, gateway, discovery, auth, flock,
     identity, vault, preferences, onboarding, connect, settings, bookmarks,
-    voice audio, and widget tests. `test_gateway` includes the new heartbeat
-    regressions.
-  - `make docs-check`: 39 Markdown files, 87 links, 21 guide sections, protocol
+    voice audio, and widget tests. `test_gateway` includes the heartbeat
+    regressions and `test_session` covers bookmarks after disconnect.
+  - `make docs-check`: 39 Markdown files, 88 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 111 ms over five runs (dev Debug, offscreen);
     the release binary measures 110 ms. The offscreen `Sans Serif` alias cost
@@ -599,6 +608,10 @@ ctest --test-dir build/voice --output-on-failure
   unsigned (ad-hoc on macOS) with manual updates (ADR 0008).
 - Decide whether to ship a system-wide push-to-talk hotkey. The first release
   uses an in-application shortcut only.
+- ICE on macOS still enumerates virtual bridges (`bridge100`, `bridge101`,
+  `vmenet*`) and logs `EHOSTUNREACH` for unreachable candidate pairs. This is
+  harmless when an `en0` pair connects, but filtering virtual interfaces is
+  deferred until it can be tested against Internet Sharing and VPN setups.
 - Per-user volume needs a normative track-to-user mapping or a nest track ID
   convention. It is deferred until the protocol defines one.
 - Cross-repo follow-up: `protocol/docs/media.md` section 6.1 names webrtc-rs
@@ -632,7 +645,7 @@ ctest --test-dir build/voice --output-on-failure
 | Tests | 12 unit + 6 integration + 6 widget targets, CTest, offscreen; voice, settings, identity, and gateway heartbeat regressions covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C14 complete; heartbeat fix merged |
+| Current chunk | C14 complete; heartbeat and bookmark fixes merged |
 | Next | 0.1.0 human tag |
 
 ## Chunk status
@@ -656,6 +669,21 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | complete | `6204141` |
 
 ## Session log (newest first)
+
+### 2026-12-11 — Bookmarks survive disconnect
+- Fixed `SessionController::requestBookmarks()` and `removeBookmark()` to reopen
+  the local cache when the session is stopped. `stop()` still closes the
+  database, but bookmark operations are local and no longer depend on a live
+  connection.
+- Added `ensureCacheOpen()` and reused it in `start()`, so cache open errors have
+  one path.
+- Extended `test_session::bookmarksRoundTrip` to disconnect, read the bookmark,
+  remove it while disconnected, and verify the list updates.
+- `make check` is green with 24/24 targets.
+- Known ICE noise: libwebrtc still enumerates macOS virtual bridges
+  (`bridge100`, `bridge101`, `vmenet*`) and logs `EHOSTUNREACH` for candidate
+  pairs that cannot reach the nest. Filtering virtual interfaces is deferred
+  until it can be tested against Internet Sharing and VPN setups.
 
 ### 2026-12-11 — Gateway idle-heartbeat reconnect fix
 - Fixed `GatewayClient` to answer every server `HEARTBEAT` with

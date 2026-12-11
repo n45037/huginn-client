@@ -157,6 +157,19 @@ bool SessionController::cacheOpen() const {
     return database_.isOpen();
 }
 
+bool SessionController::ensureCacheOpen() {
+    if (database_.isOpen()) {
+        return true;
+    }
+    QDir().mkpath(dataDir_);
+    QString error;
+    if (!database_.open(dataDir_ + QStringLiteral("/cache.sqlite"), &error)) {
+        emit errorOccurred(error);
+        return false;
+    }
+    return true;
+}
+
 model::ConnectionState SessionController::state() const {
     return gateway_.state();
 }
@@ -167,12 +180,10 @@ void SessionController::start(const api::NestDiscovery& discovery, const api::Au
     tokens_ = tokens;
     nestUrl_ = discovery.origin.toString();
 
-    QDir().mkpath(dataDir_);
-    QString error;
-    if (!database_.open(dataDir_ + QStringLiteral("/cache.sqlite"), &error)) {
-        emit errorOccurred(error);
+    if (!ensureCacheOpen()) {
         return;
     }
+    QString error;
     transmissionMode_ = transmissionModeFromName(database_.setting(
         QString::fromLatin1(kVoiceTransmissionSetting), QStringLiteral("continuous")));
     emit voicePreferencesLoaded(transmissionMode_);
@@ -998,8 +1009,12 @@ void SessionController::sendVoiceSignal(const QJsonObject& data) {
 
 void SessionController::requestBookmarks() {
     model::BookmarkList bookmarks;
-    if (database_.isOpen()) {
-        const auto records = database_.bookmarks();
+    if (ensureCacheOpen()) {
+        QString error;
+        const auto records = database_.bookmarks(&error);
+        if (!error.isEmpty()) {
+            emit errorOccurred(error);
+        }
         for (const auto& record : records) {
             model::Bookmark bookmark;
             bookmark.url = record.url;
@@ -1015,12 +1030,13 @@ void SessionController::removeBookmark(const QString& url) {
     if (url.isEmpty()) {
         return;
     }
-    if (database_.isOpen()) {
-        QString error;
-        if (!database_.removeBookmark(url, &error)) {
-            emit errorOccurred(error);
-            return;
-        }
+    if (!ensureCacheOpen()) {
+        return;
+    }
+    QString error;
+    if (!database_.removeBookmark(url, &error)) {
+        emit errorOccurred(error);
+        return;
     }
     requestBookmarks();
 }

@@ -578,8 +578,15 @@ void SessionTest::bookmarksRoundTrip() {
     QCOMPARE(bookmarks.constFirst().url, QStringLiteral("http://127.0.0.1:1"));
     QCOMPARE(bookmarks.constFirst().displayName, QStringLiteral("Test Nest"));
 
-    session.removeBookmark(bookmarks.constFirst().url);
+    session.stop();
+    session.requestBookmarks();
     QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 2, 5000);
+    bookmarks = qvariant_cast<huginn::model::BookmarkList>(loaded.constLast().at(0));
+    QCOMPARE(bookmarks.size(), 1);
+    QCOMPARE(bookmarks.constFirst().url, QStringLiteral("http://127.0.0.1:1"));
+
+    session.removeBookmark(bookmarks.constFirst().url);
+    QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 3, 5000);
     bookmarks = qvariant_cast<huginn::model::BookmarkList>(loaded.constLast().at(0));
     QVERIFY(bookmarks.isEmpty());
     session.stop();
