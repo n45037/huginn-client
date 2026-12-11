@@ -84,6 +84,12 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
   - Role hierarchy and the default `@everyone` role are enforced by the nest.
     The dialog disables save/delete for `@everyone` and surfaces the server
     error otherwise.
+  - Management requires a started session. `stop()` emits a disabled permission
+    state, the actions reject a mutation after disconnect, and the app closes the
+    dialog on disconnect or a fatal offline state.
+  - The community dialog ignores community updates that do not change rooms,
+    channels, or roles, so presence and member events cannot overwrite an
+    in-progress edit.
 - **Next:** run the live smoke, then 0.1.0 release review and tag.
 - **Previous release state:** release run `48787286972` is green on all three
   platforms. The Windows artifact is
