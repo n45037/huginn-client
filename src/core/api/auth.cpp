@@ -278,7 +278,41 @@ QByteArray canonicalAuthBytes(const QString& nestId, const QString& challenge) {
 
 std::optional<AuthTokens> parseTokenPairJson(const QByteArray& body, const QUrl& origin,
                                              ApiError* error) {
-    return parseTokenPair(body, origin, error);
+    try {
+        const auto document = nlohmann::json::parse(body.constData());
+        if (document.contains("token_type")) {
+            return parseTokenPair(body, origin, error);
+        }
+        // The secure store keeps the token pair without the HTTP envelope,
+        // bound to the origin and public key that produced it.
+        AuthTokens tokens;
+        tokens.origin = QUrl(QString::fromStdString(document.at("origin").get<std::string>()));
+        tokens.accessToken = QString::fromStdString(document.at("access_token").get<std::string>());
+        tokens.refreshToken =
+            QString::fromStdString(document.at("refresh_token").get<std::string>());
+        tokens.accessExpiresAt = QDateTime::fromString(
+            QString::fromStdString(document.at("access_expires_at").get<std::string>()),
+            Qt::ISODateWithMs);
+        tokens.refreshExpiresAt = QDateTime::fromString(
+            QString::fromStdString(document.at("refresh_expires_at").get<std::string>()),
+            Qt::ISODateWithMs);
+        tokens.userId = QString::fromStdString(document.at("user_id").get<std::string>());
+        if (document.contains("display_name") && document["display_name"].is_string()) {
+            tokens.displayName =
+                QString::fromStdString(document["display_name"].get<std::string>());
+        }
+        tokens.publicKey = QString::fromStdString(document.at("public_key").get<std::string>());
+        if (!tokens.isValid() || !sameOrigin(tokens.origin, origin)) {
+            setError(*error, QStringLiteral("invalid_response"),
+                     QStringLiteral("The stored token pair is invalid."));
+            return std::nullopt;
+        }
+        return tokens;
+    } catch (const std::exception&) {
+        setError(*error, QStringLiteral("invalid_response"),
+                 QStringLiteral("The nest returned an invalid token response."));
+        return std::nullopt;
+    }
 }
 
 QByteArray serializeTokenPairJson(const AuthTokens& tokens) {

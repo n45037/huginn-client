@@ -186,6 +186,7 @@ class AuthTest final : public QObject {
 
 private slots:
     void canonicalBytes();
+    void tokenPairJsonRoundTrip();
     void registersUnknownIdentity();
     void verifiesExistingIdentity();
     void reportsRegistrationClosed();
@@ -196,6 +197,41 @@ private slots:
 void AuthTest::canonicalBytes() {
     QCOMPARE(huginn::api::canonicalAuthBytes(QStringLiteral("nst_x"), QStringLiteral("abc")),
              QByteArray("HUGINN-AUTH-V1\nnst_x\nabc"));
+}
+
+void AuthTest::tokenPairJsonRoundTrip() {
+    const QUrl origin(QStringLiteral("https://nest.example.test"));
+    huginn::api::AuthTokens tokens;
+    tokens.origin = origin;
+    tokens.accessToken = QStringLiteral("access-token-0123456789");
+    tokens.refreshToken = QStringLiteral("refresh-token-0123456789");
+    tokens.userId = QString::fromLatin1(kUserId);
+    tokens.displayName = QStringLiteral("Ada");
+    tokens.publicKey = QStringLiteral("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    tokens.accessExpiresAt = QDateTime::fromString(QString::fromLatin1(kExpiry), Qt::ISODateWithMs);
+    tokens.refreshExpiresAt =
+        QDateTime::fromString(QStringLiteral("2027-01-09T12:00:00.000Z"), Qt::ISODateWithMs);
+
+    const QByteArray secret = huginn::api::serializeTokenPairJson(tokens);
+    huginn::api::ApiError error;
+    const auto parsed = huginn::api::parseTokenPairJson(secret, origin, &error);
+    QVERIFY2(parsed.has_value(), qPrintable(error.message));
+    QCOMPARE(parsed->origin, origin);
+    QCOMPARE(parsed->accessToken, tokens.accessToken);
+    QCOMPARE(parsed->refreshToken, tokens.refreshToken);
+    QCOMPARE(parsed->userId, tokens.userId);
+    QCOMPARE(parsed->displayName, tokens.displayName);
+    QCOMPARE(parsed->publicKey, tokens.publicKey);
+    QCOMPARE(parsed->accessExpiresAt, tokens.accessExpiresAt);
+    QCOMPARE(parsed->refreshExpiresAt, tokens.refreshExpiresAt);
+
+    const QByteArray wrongType = R"({"token_type":"MAC","access_token":"a","refresh_token":"b",)"
+                                 R"("access_expires_at":"2026-12-10T12:15:00.000Z",)"
+                                 R"("refresh_expires_at":"2027-01-09T12:00:00.000Z",)"
+                                 R"("user":{"id":"usr_x","display_name":"X"}})";
+    error = {};
+    QVERIFY(!huginn::api::parseTokenPairJson(wrongType, origin, &error).has_value());
+    QCOMPARE(error.code, QStringLiteral("invalid_response"));
 }
 
 void AuthTest::registersUnknownIdentity() {
