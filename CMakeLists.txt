@@ -109,6 +109,8 @@ set(HUGINN_CORE_SOURCES
     src/model/chat_model.h
     src/model/community_state.h
     src/model/connection_service.h
+    src/model/settings.h
+    src/model/voice_state.h
 )
 
 if(HUGINN_VOICE)
@@ -145,6 +147,8 @@ add_library(huginn-app-support STATIC
     src/app/logging.h
     src/app/paths.cpp
     src/app/paths.h
+    src/app/preferences.cpp
+    src/app/preferences.h
 )
 
 target_link_libraries(huginn-app-support
@@ -154,18 +158,24 @@ target_link_libraries(huginn-app-support
 
 # UI: Qt Widgets only. It receives plain values and never calls core services.
 add_library(huginn-ui STATIC
+    src/ui/dialogs/bookmarks_dialog.cpp
+    src/ui/dialogs/bookmarks_dialog.h
     src/ui/dialogs/connect_dialog.cpp
     src/ui/dialogs/connect_dialog.h
     src/ui/dialogs/identity_dialog.cpp
     src/ui/dialogs/identity_dialog.h
     src/ui/dialogs/onboarding_dialog.cpp
     src/ui/dialogs/onboarding_dialog.h
+    src/ui/dialogs/settings_dialog.cpp
+    src/ui/dialogs/settings_dialog.h
     src/ui/dialogs/voice_audio_dialog.cpp
     src/ui/dialogs/voice_audio_dialog.h
     src/ui/chat/chat_delegate.cpp
     src/ui/chat/chat_delegate.h
     src/ui/main_window.cpp
     src/ui/main_window.h
+    src/ui/notifier.cpp
+    src/ui/notifier.h
     src/ui/tree/channel_tree_delegate.cpp
     src/ui/tree/channel_tree_delegate.h
     src/ui/theme.cpp
@@ -189,6 +199,7 @@ if(HUGINN_BUILD_TESTS)
         test_identity
         test_identity_manager
         test_logging
+        test_preferences
         test_secure_store
         test_store
         test_voice_engine
@@ -209,6 +220,22 @@ if(HUGINN_BUILD_TESTS)
     )
     add_test(NAME test_main_window COMMAND test_main_window)
     set_tests_properties(test_main_window PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_bookmarks_dialog tests/widgets/test_bookmarks_dialog.cpp)
+    target_link_libraries(test_bookmarks_dialog PRIVATE huginn-ui huginn-core Qt6::Test
+                              huginn-warnings)
+    add_test(NAME test_bookmarks_dialog COMMAND test_bookmarks_dialog)
+    set_tests_properties(test_bookmarks_dialog PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+
+    add_executable(test_settings_dialog tests/widgets/test_settings_dialog.cpp)
+    target_link_libraries(test_settings_dialog PRIVATE huginn-ui huginn-core Qt6::Test
+                              huginn-warnings)
+    add_test(NAME test_settings_dialog COMMAND test_settings_dialog)
+    set_tests_properties(test_settings_dialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 

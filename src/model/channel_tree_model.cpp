@@ -81,6 +81,23 @@ void ChannelTreeModel::setVoiceRoster(const QString& channelId, const VoiceRoste
     }
 }
 
+void ChannelTreeModel::setChannelUnread(const QString& channelId, int count, bool mentioned) {
+    for (int index = 0; index < nodes_.size(); ++index) {
+        Node& node = nodes_[index];
+        if (node.kind != Kind::Text || node.id != channelId) {
+            continue;
+        }
+        if (node.unread == count && node.mentioned == mentioned) {
+            return;
+        }
+        node.unread = qMax(0, count);
+        node.mentioned = mentioned;
+        emit dataChanged(indexForNode(index, 0), indexForNode(index, 1),
+                         {UnreadCountRole, MentionedRole});
+        return;
+    }
+}
+
 void ChannelTreeModel::clearVoiceRosters() {
     if (rosters_.isEmpty()) {
         return;

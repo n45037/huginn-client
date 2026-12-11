@@ -95,6 +95,8 @@ SessionController::SessionController(QString dataDir, QObject* parent)
     qRegisterMetaType<model::ChatMessage>("huginn::model::ChatMessage");
     qRegisterMetaType<QVector<model::ChatMessage>>("QVector<huginn::model::ChatMessage>");
     qRegisterMetaType<api::ApiVoiceSession>("huginn::api::ApiVoiceSession");
+    qRegisterMetaType<model::Bookmark>("huginn::model::Bookmark");
+    qRegisterMetaType<model::BookmarkList>("huginn::model::BookmarkList");
     qRegisterMetaType<model::VoiceRoster>("huginn::model::VoiceRoster");
     qRegisterMetaType<model::VoiceDevice>("huginn::model::VoiceDevice");
     qRegisterMetaType<QVector<model::VoiceDevice>>("QVector<huginn::voice::VoiceDevice>");
@@ -190,6 +192,13 @@ void SessionController::start(const api::NestDiscovery& discovery, const api::Au
     if (!database_.saveNest(nest, &error)) {
         emit errorOccurred(error);
     }
+    store::BookmarkRecord bookmark;
+    bookmark.url = nestUrl_;
+    bookmark.displayName = discovery.nestName;
+    bookmark.lastConnectedAt = nest.lastSeenAt;
+    if (!database_.saveBookmark(bookmark, &error)) {
+        emit errorOccurred(error);
+    }
 
     loadCachedCommunity();
     emit communityChanged(community_);
@@ -244,7 +253,9 @@ void SessionController::persistDispatch(qint64 sequence, const QString& event,
             database_.updateNestSequence(nestUrl_, sequence);
             gateway_.acknowledge(sequence);
             emit messageCached(sequence, message.channelId, message.messageId);
-            const auto chat = model::ChatModel::fromJson(message.canonicalJson);
+            auto chat = model::ChatModel::fromJson(message.canonicalJson);
+            chat.mentionedMe =
+                chat.mentionEveryone || chat.mentionedUserIds.contains(tokens_.userId);
             if (!chat.id.isEmpty()) {
                 emit messageAppended(chat);
             }
@@ -983,6 +994,35 @@ void SessionController::sendVoiceSignal(const QJsonObject& data) {
     QJsonObject signal = data;
     signal[QStringLiteral("voice_session_id")] = voiceSession_->sessionId;
     gateway_.sendVoiceSignal(signal);
+}
+
+void SessionController::requestBookmarks() {
+    model::BookmarkList bookmarks;
+    if (database_.isOpen()) {
+        const auto records = database_.bookmarks();
+        for (const auto& record : records) {
+            model::Bookmark bookmark;
+            bookmark.url = record.url;
+            bookmark.displayName = record.displayName;
+            bookmark.lastConnectedAt = record.lastConnectedAt;
+            bookmarks.append(std::move(bookmark));
+        }
+    }
+    emit bookmarksLoaded(bookmarks);
+}
+
+void SessionController::removeBookmark(const QString& url) {
+    if (url.isEmpty()) {
+        return;
+    }
+    if (database_.isOpen()) {
+        QString error;
+        if (!database_.removeBookmark(url, &error)) {
+            emit errorOccurred(error);
+            return;
+        }
+    }
+    requestBookmarks();
 }
 
 void SessionController::flushOutbox() {

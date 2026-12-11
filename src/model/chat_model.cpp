@@ -104,6 +104,14 @@ QHash<int, QByteArray> ChatModel::roleNames() const {
             {PendingRole, "pending"},     {FailedRole, "failed"}};
 }
 
+bool shouldNotifyMessage(const ChatMessage& message, const QString& selfUserId,
+                         const QString& activeChannelId, bool mentionsOnly) {
+    if (message.authorId == selfUserId || message.channelId == activeChannelId) {
+        return false;
+    }
+    return !mentionsOnly || message.mentionedMe;
+}
+
 ChatMessage ChatModel::fromJson(const QByteArray& json) {
     ChatMessage message;
     try {
@@ -118,6 +126,15 @@ ChatMessage ChatModel::fromJson(const QByteArray& json) {
         if (document.contains("edited_at") && document["edited_at"].is_string()) {
             message.editedAt = QString::fromStdString(document["edited_at"].get<std::string>());
         }
+        if (document.contains("mentions") && document["mentions"].is_array()) {
+            for (const auto& mention : document["mentions"]) {
+                if (mention.contains("id") && mention["id"].is_string()) {
+                    message.mentionedUserIds.append(
+                        QString::fromStdString(mention["id"].get<std::string>()));
+                }
+            }
+        }
+        message.mentionEveryone = document.value("mention_everyone", false);
         message.timeText = clockText(message.createdAt);
     } catch (const std::exception&) {
         return {};

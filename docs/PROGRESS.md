@@ -1,22 +1,23 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
+Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — C11 voice UX: participant and speaking rows,
-  the voice strip and toolbar controls, push-to-talk, the audio dialog, device
-  and microphone-test wiring, and per-channel rosters.
-- **Current chunk:** C11 — Voice user experience. **Status: complete.**
-- **Exact next task:** materialize `plans/12-settings.md` from the C12 row in
-  `docs/PLAN.md` and start C12 Task 1 — the full settings page.
-- **Next chunk:** C12 — Settings, notifications, bookmarks.
+- **Last session:** 2026-12-11 — C12 settings, notifications, bookmarks: the
+  settings dialog, local preferences, saved nests, mention parsing, unread
+  markers, and desktop notification gating.
+- **Current chunk:** C12 — Settings, notifications, bookmarks. **Status:
+  complete.**
+- **Exact next task:** materialize `plans/13-release.md` from the C13 row in
+  `docs/PLAN.md` and start C13 Task 1 — packaging and release artifacts.
+- **Next chunk:** C13 — Performance, polish, packaging.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (100 source files), layers, and clang-format pass.
-  - `make test`: 21 of 21 Qt Test targets pass, including the chat model,
+  - `make test`: 24 of 24 Qt Test targets pass, including the chat model,
     tree model, nest API, store, session, gateway, discovery, auth, flock,
-    identity, vault, onboarding, connect dialog, voice audio dialog, and widget
-    tests.
+    identity, vault, preferences, onboarding, connect, settings, bookmarks,
+    voice audio, and widget tests.
   - `make docs-check`: 34 Markdown files, 83 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 595 ms over five runs (dev Debug, offscreen)
@@ -24,7 +25,7 @@ Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
     the release comparison.
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
     protocol 1.0.0-rc.2.
-- **Voice build:** `make voice-check` passes 21 of 21 tests, including the real
+- **Voice build:** `make voice-check` passes 24 of 24 tests, including the real
   libwebrtc loopback and polite-rollback tests and the session voice tests. The
   engine creates the Core Audio device, enumerates it, and tears it down on its
   worker thread.
@@ -179,6 +180,18 @@ Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
   and emit `voiceRosterChanged(channelId, roster)`, `voiceSpeakingChanged`, and
   `selfVoiceStateChanged`. A fatal `VOICE_SIGNAL.error` leaves and deletes the
   session.
+- **Settings and preferences:** the Settings dialog has Appearance,
+  Notifications, Voice, Identity, and About pages. Theme changes apply
+  immediately. Theme and notification choices live in the platform `QSettings`
+  store and survive a restart without a nest connection.
+- **Bookmarks:** a successful session start upserts a bookmark. The Bookmarks
+  dialog lists saved nests, removes them, and reconnects through the prefilled
+  Connect dialog. The toolbar and Connection menu actions are live.
+- **Notifications and unread:** `Message.mentions` and `mention_everyone` are
+  parsed and marked against the self user. Messages outside the active channel
+  increment the tree unread count and clear when the channel opens. A
+  best-effort system-tray notification fires only for enabled, non-self,
+  inactive-channel messages and honors mentions-only.
 - **Voice UI:** the channel tree nests participants under voice channels with a
   speaking dot and mute/deaf badges. Clicking a voice channel joins it; the
   voice strip shows the channel and count with mute, deafen, push-to-talk,
@@ -242,7 +255,7 @@ Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
 
 - **libwebrtc log sink is temporary.** The engine sets `LS_WARNING` on the
   global WebRTC logger. Route WebRTC logs through the client sink with redaction
-  in C11 or C13 instead of changing the global level globally.
+  in C13 instead of changing the global level globally.
 - **Opus frame duration is fixed at 20 ms.** The public modular factory API does
   not expose `AudioEncoderOpus` frame length. The session rejects a join whose
   media policy requires 10, 40, or 60 ms with a clear error and a leave. A
@@ -253,9 +266,11 @@ Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
 - **Per-user volume is not implemented.** It needs a track-to-user mapping the
   protocol does not define. Do not infer it from RTP or invent track IDs; the
   gap is recorded for a protocol change.
-- **The Settings toolbar entry opens the audio dialog.** C12 replaces it with
-  the full settings page; the menu item Huginn/Settings still emits the C12
-  intent.
+- **Unread counts are session-local.** They come from dispatch events and clear
+  when a channel opens; `read_states` is stored but a full read/unread
+  synchronization with the nest is C13 polish.
+- **Notification click only activates the window.** It cannot open the channel
+  or reply; no protocol field defines a notification action.
 - **Listen-only uses role permissions without channel overwrites.** The cached
   community state carries members and roles but no overwrite rows, so the
   SPEAK check and the owner/ADMIN bypass use the nest-wide baseline. The server
@@ -282,7 +297,7 @@ Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
 - **The vault is not unlockable without its passphrase.** There is no reset; the
   recovery phrase is the only backup.
 - **Keychain sync and reset policy are not implemented.** Losing the keychain
-  entry while the vault has none means onboarding again; C12 adds reset.
+  entry while the vault has none means onboarding again; a later release adds reset.
 - **Linux and Windows screenshot baselines are missing.** The widget test skips
   the comparison there; run it with `HUGINN_UPDATE_BASELINES=1` on those
   platforms and commit the images.
@@ -364,6 +379,9 @@ Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
 - **`src/ui` must not include `core/`.** Voice UI types live in
   `model/voice_state.h`; `voice_engine.h` aliases them. Keep the layer check
   green.
+- **Notification gating is a pure model function.** `shouldNotifyMessage`
+  enforces self, active-channel, and mentions-only rules; use it instead of
+  duplicating the conditions in the app.
 - **Push-to-talk is an app-wide event filter.** It only fires in PTT mode, while
   in voice, with no active modal dialog, and consumes Ctrl/Cmd+Space. The Talk
   button emits the same intent. Do not add a second global shortcut path.
@@ -556,7 +574,7 @@ ctest --test-dir build/voice --output-on-failure
 - The 20 ms Opus frame-duration limit is an implementation gap, not a protocol
   defect. Record it in the protocol compatibility notes only if nests begin
   advertising other durations in practice.
-- No disposable nest was available for the C10 or C11 live smoke test. Run it
+- No disposable nest was available for the C10–C12 live smoke test. Run it
   before the voice milestone is considered shippable.
 - Cross-repo follow-up: `protocol`, `nest`, and `flock` still describe the
   client as the Rust/GPUI application in a few places.
@@ -567,7 +585,7 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C11 complete, origin on GitHub |
+| Git repository | `main`, C12 complete, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
@@ -577,11 +595,11 @@ ctest --test-dir build/voice --output-on-failure
 | Voice | REST lifecycle, polite libwebrtc peer, audio controls, per-channel roster, device selection, voice UI |
 | UI | themed shell, onboarding, identity, connect, voice strip and audio dialog |
 | Performance | startup probe; 595 ms Debug offscreen this session, 311 ms C03 baseline |
-| Tests | 11 unit + 6 integration + 4 widget targets, CTest, offscreen; voice and identity covered |
+| Tests | 12 unit + 6 integration + 6 widget targets, CTest, offscreen; voice, settings, and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C11 complete |
-| Next | C12 |
+| Current chunk | C12 complete |
+| Next | C13 |
 
 ## Chunk status
 
@@ -599,11 +617,25 @@ ctest --test-dir build/voice --output-on-failure
 | C09 Chat view and composer | complete | C09 commit |
 | C10 Voice engine | complete | `16fa4c9` |
 | C11 Voice user experience | complete | `52b9a42` |
-| C12 Settings, notifications, bookmarks | not started | — |
+| C12 Settings, notifications, bookmarks | complete | pending docs commit |
 | C13 Performance, polish, packaging | not started | — |
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-11 — C12 settings, notifications, bookmarks complete
+- Added the app preference store (`QSettings`) for theme and notification
+  choices and the Settings dialog with Appearance, Notifications, Voice,
+  Identity, and About pages. Theme changes apply live.
+- Added bookmark upsert on session start, a bookmarks dialog with connect and
+  remove, and a prefilled Connect dialog from a bookmark.
+- Parsed `mentions` and `mention_everyone`, added `mentionedMe`, and marked
+  unread channels in the tree; opening a channel clears its marker.
+- Added a best-effort system-tray notifier, gated by preferences, self ID,
+  active channel, and mentions-only.
+- Added `test_preferences`, `test_settings_dialog`, and
+  `test_bookmarks_dialog`; extended chat, tree, session, and main-window tests.
+- `make check` and `make voice-check` are green with 24/24 targets each.
 
 ### 2026-12-11 — C11 voice user experience complete
 - Added per-channel voice rosters to the session controller; `voiceRosterChanged`

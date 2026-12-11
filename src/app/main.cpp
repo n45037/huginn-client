@@ -18,6 +18,7 @@
 #include "app/crash_handler.h"
 #include "app/logging.h"
 #include "app/paths.h"
+#include "app/preferences.h"
 #include "core/api/connect_service.h"
 #include "core/build_info.h"
 #include "core/identity/identity_manager.h"
@@ -30,6 +31,7 @@
 #include "ui/dialogs/identity_dialog.h"
 #include "ui/dialogs/onboarding_dialog.h"
 #include "ui/main_window.h"
+#include "ui/notifier.h"
 #include "ui/theme.h"
 
 #include <QApplication>
@@ -123,7 +125,8 @@ int main(int argc, char* argv[]) {
         qWarning("crash handler could not open the crash log");
     }
 
-    huginn::ui::applyTheme(application, huginn::ui::themeModeFromString(config.theme));
+    huginn::AppPreferences preferences = huginn::loadPreferences(config);
+    huginn::ui::applyTheme(application, huginn::ui::themeModeFromString(preferences.theme));
 
     const auto passphraseProvider = [](bool creating) -> std::optional<QString> {
         bool accepted = false;
@@ -171,6 +174,9 @@ int main(int argc, char* argv[]) {
 
     auto* connectService = new huginn::api::ConnectService(
         *identityManager->identity(), identityManager->secureStore(), config.flocks, &application);
+    auto sessionNestName = QString();
+    auto sessionUserName = QString();
+    auto sessionUserId = QString();
     auto* session = new huginn::session::SessionController(config.dataDir);
     QThread sessionThread;
     session->relocateTo(&sessionThread);
@@ -187,18 +193,50 @@ int main(int argc, char* argv[]) {
                  huginn::build_info::specVersion());
 
     MainWindow window(aboutText);
+    huginn::ui::Notifier notifier(&application);
     QObject::connect(&window, &MainWindow::identityRequested, &window, [&window, &identityManager] {
         huginn::ui::IdentityDialog dialog(*identityManager, &window);
         dialog.exec();
     });
+    QObject::connect(&window, &MainWindow::settingsRequested, &window,
+                     [&window, &preferences, &identityManager, &sessionUserName] {
+                         window.openSettingsDialog(
+                             preferences.theme, preferences.desktopNotifications,
+                             preferences.mentionsOnly, identityManager->publicKeyBase64Url(),
+                             sessionUserName.isEmpty() ? QObject::tr("Local identity")
+                                                       : sessionUserName);
+                     });
+    QObject::connect(&window, &MainWindow::themeChanged, &application,
+                     [&application, &preferences](const QString& theme) {
+                         preferences.theme = theme;
+                         huginn::ui::applyTheme(application,
+                                                huginn::ui::themeModeFromString(theme));
+                         huginn::savePreferences(preferences);
+                     });
+    QObject::connect(&window, &MainWindow::notificationSettingsChanged, &application,
+                     [&preferences](bool desktop, bool mentionsOnly) {
+                         preferences.desktopNotifications = desktop;
+                         preferences.mentionsOnly = mentionsOnly;
+                         huginn::savePreferences(preferences);
+                     });
     QObject::connect(&window, &MainWindow::connectRequested, &window, [&window, connectService] {
         huginn::ui::ConnectDialog dialog(*connectService, &window);
         dialog.exec();
     });
+    QObject::connect(&window, &MainWindow::bookmarksRequested, session,
+                     [session] { session->requestBookmarks(); });
+    QObject::connect(session, &huginn::session::SessionController::bookmarksLoaded, &window,
+                     &MainWindow::openBookmarksDialog);
+    QObject::connect(&window, &MainWindow::bookmarkRemoveRequested, session,
+                     [session](const QString& url) { session->removeBookmark(url); });
+    QObject::connect(&window, &MainWindow::bookmarkConnectRequested, &window,
+                     [&window, connectService](const QString& url) {
+                         huginn::ui::ConnectDialog dialog(*connectService, &window);
+                         dialog.setAddress(url);
+                         dialog.exec();
+                     });
     QObject::connect(&window, &MainWindow::disconnectRequested, session,
                      [session] { session->stop(); });
-    auto sessionNestName = QString();
-    auto sessionUserName = QString();
     const auto applyState = [&window, &sessionNestName, &sessionUserName](
                                 huginn::model::ConnectionState state, int reconnectSeconds = 0,
                                 const QString& error = {}) {
@@ -212,10 +250,11 @@ int main(int argc, char* argv[]) {
     };
 
     QObject::connect(connectService, &huginn::model::ConnectionService::connected, &window,
-                     [&applyState, &sessionNestName,
-                      &sessionUserName](const huginn::model::ConnectResult& result) {
+                     [&applyState, &sessionNestName, &sessionUserName,
+                      &sessionUserId](const huginn::model::ConnectResult& result) {
                          sessionNestName = result.nestName;
                          sessionUserName = result.displayName;
+                         sessionUserId = result.userId;
                          applyState(huginn::model::ConnectionState::Online);
                      });
     QObject::connect(
@@ -248,6 +287,25 @@ int main(int argc, char* argv[]) {
                      });
     QObject::connect(session, &huginn::session::SessionController::messageAppended, &window,
                      &MainWindow::appendMessage);
+    QObject::connect(
+        session, &huginn::session::SessionController::messageAppended, &window,
+        [&window, &preferences, &notifier,
+         &sessionUserId](const huginn::model::ChatMessage& message) {
+            window.noteMessage(message.channelId, message.mentionedMe);
+            if (!preferences.desktopNotifications || message.authorId == sessionUserId ||
+                message.channelId == window.currentChannelId()) {
+                return;
+            }
+            if (preferences.mentionsOnly && !message.mentionedMe) {
+                return;
+            }
+            const QString channel = window.channelName(message.channelId);
+            const QString content = message.content.simplified().left(160);
+            notifier.show(
+                QStringLiteral("Huginn — %1").arg(channel),
+                QStringLiteral("%1: %2").arg(
+                    message.authorName, content.isEmpty() ? QObject::tr("New message") : content));
+        });
     QObject::connect(session, &huginn::session::SessionController::draftLoaded, &window,
                      [&window](const QString&, const QString& text) { window.setDraft(text); });
     QObject::connect(session, &huginn::session::SessionController::errorOccurred, &window,

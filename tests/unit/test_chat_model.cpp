@@ -23,6 +23,7 @@ class ChatModelTest final : public QObject {
 
 private slots:
     void parsesCanonicalMessages();
+    void decidesWhenToNotify();
     void appendsAndDeduplicates();
 };
 
@@ -32,6 +33,8 @@ void ChatModelTest::parsesCanonicalMessages() {
   "channel_id": "chn_01ARZ3NDEKTSV4RRFFQ69G5FAV",
   "author": {"id": "usr_01ARZ3NDEKTSV4RRFFQ69G5FAV", "display_name": "Ada"},
   "content": "Hello",
+  "mentions": [{"id": "usr_01ARZ3NDEKTSV4RRFFQ69G5FBW", "display_name": "Ben"}],
+  "mention_everyone": true,
   "created_at": "2026-12-10T12:04:00.000Z",
   "edited_at": null
 })";
@@ -39,6 +42,10 @@ void ChatModelTest::parsesCanonicalMessages() {
     QCOMPARE(message.id, QStringLiteral("msg_01ARZ3NDEKTSV4RRFFQ69G5FAV"));
     QCOMPARE(message.authorName, QStringLiteral("Ada"));
     QCOMPARE(message.content, QStringLiteral("Hello"));
+    QCOMPARE(message.mentionedUserIds.size(), 1);
+    QCOMPARE(message.mentionedUserIds.constFirst(),
+             QStringLiteral("usr_01ARZ3NDEKTSV4RRFFQ69G5FBW"));
+    QVERIFY(message.mentionEveryone);
     QVERIFY(!message.timeText.isEmpty());
 
     huginn::model::ChatModel model;
@@ -47,6 +54,24 @@ void ChatModelTest::parsesCanonicalMessages() {
     QCOMPARE(model.index(0, 0).data(huginn::model::ChatModel::AuthorRole).toString(),
              QStringLiteral("Ada"));
     QVERIFY(!model.index(0, 0).data(huginn::model::ChatModel::EditedRole).toBool());
+}
+
+void ChatModelTest::decidesWhenToNotify() {
+    huginn::model::ChatMessage message;
+    message.channelId = QStringLiteral("chn_b");
+    message.authorId = QStringLiteral("usr_b");
+    message.mentionedMe = false;
+    QVERIFY(huginn::model::shouldNotifyMessage(message, QStringLiteral("usr_a"),
+                                               QStringLiteral("chn_a"), false));
+    QVERIFY(!huginn::model::shouldNotifyMessage(message, QStringLiteral("usr_b"),
+                                                QStringLiteral("chn_a"), false));
+    QVERIFY(!huginn::model::shouldNotifyMessage(message, QStringLiteral("usr_a"),
+                                                QStringLiteral("chn_b"), false));
+    QVERIFY(!huginn::model::shouldNotifyMessage(message, QStringLiteral("usr_a"),
+                                                QStringLiteral("chn_a"), true));
+    message.mentionedMe = true;
+    QVERIFY(huginn::model::shouldNotifyMessage(message, QStringLiteral("usr_a"),
+                                               QStringLiteral("chn_a"), true));
 }
 
 void ChatModelTest::appendsAndDeduplicates() {

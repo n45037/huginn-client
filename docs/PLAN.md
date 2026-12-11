@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C11 complete; C12 next
+Status: C01–C12 complete; C13 next
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -350,7 +350,7 @@ map.
 | C09 Chat view and composer | complete | `plans/09-chat.md` |
 | C10 Voice engine | complete | `plans/10-voice-engine.md` |
 | C11 Voice user experience | complete | `plans/11-voice-ux.md` |
-| C12 Settings, notifications, bookmarks | not started | `plans/12-settings.md` |
+| C12 Settings, notifications, bookmarks | complete | `plans/12-settings.md` |
 | C13 Performance, polish, packaging | not started | `plans/13-release.md` |
 | C14 Client guide and release readiness | not started | `plans/14-guide.md` |
 
@@ -443,8 +443,10 @@ New ADRs live in `docs/adr/`:
 - C11 is complete: voice participants and speaking rows in the tree, the voice
   strip and toolbar controls, push-to-talk, the audio dialog with device and
   microphone-test controls, per-channel rosters, and the voice screenshot.
-  C12 owns the full settings page and notifications.
-- `make check` and `make voice-check` are green locally on macOS arm64 with 21
+- C12 is complete: local appearance and notification preferences, the Settings
+  dialog, bookmarks with reconnect, mention parsing, unread markers, and
+  best-effort desktop notifications. C13 owns release packaging and polish.
+- `make check` and `make voice-check` are green locally on macOS arm64 with 24
   tests each.
 
 

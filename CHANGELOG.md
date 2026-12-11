@@ -57,6 +57,11 @@ No release has been tagged from this tree yet. The release process is in
   transmission mode and a microphone test, persisted voice preferences, and
   per-channel rosters. The Settings toolbar entry opens the focused audio
   dialog until C12 adds the full settings page.
+- C12 settings, notifications, and bookmarks: the Settings dialog with live
+  dark/light switching, notification preferences, identity and About pages, a
+  local `QSettings` preference store, saved-nest bookmarks with reconnect and
+  removal, mention and mention-everyone parsing, channel unread markers, and
+  best-effort desktop notifications gated on mention and active-channel state.
 
 ### Changed
 

@@ -43,7 +43,7 @@ pane shows a welcome page, and the composer and voice controls are disabled.
 | Region | Behavior |
 |---|---|
 | Menu bar | Huginn (About, Settings, Quit), Connection (Connect, Disconnect, Bookmarks), Nest (saved nests), Tools (Identity, Audio settings, Open data folder), Help (Shortcuts, Report an issue). On macOS the first menu is the application menu. |
-| Toolbar | Large icons with labels below: Connect, Bookmarks, the current nest, microphone mute, deafen, Settings. Disabled controls explain why in a tooltip. |
+| Toolbar | Large icons with labels below: Connect, Bookmarks, the current nest, microphone mute, deafen, Settings. Bookmarks opens saved nests; Settings opens the settings dialog with Appearance, Notifications, Voice, Identity, and About. Disabled controls explain why in a tooltip. |
 | Channel tree | Rooms in bold with an expander. Text channels with a `#` icon, voice channels with a speaker icon, unknown types with a generic icon. The topic is a second gray line, elided. Voice participants are nested rows under their channel. Unread counts sit at the right of text channels and turn bold on a mention. The selected row has a blue highlight. A single click on a voice channel joins it. |
 | Tabs | A Server tab, a Channel tab, then one tab per open text channel. Tabs are closable except the first two. An inactive tab with new messages shows a bold title and a count. |
 | Voice strip | Below the tree. Shows the connected voice channel and participant count, with microphone mute, deafen, a push-to-talk button in that mode, a local level meter, and leave. |
@@ -115,6 +115,21 @@ Each message is one row:
   Connection menu. Push-to-talk is held with Ctrl/Cmd+Space or the Talk button.
 - A context menu offers Copy name, Mark as read, and Show info.
 
+## Settings and bookmarks
+
+- Appearance switches between the dark and light palettes immediately and
+  persists locally.
+- Notifications are opt-in, can be limited to mentions, and never fire for the
+  active channel or the user's own messages.
+- Voice links to the audio dialog for devices, transmission mode, and the
+  microphone test.
+- Identity shows the display name and the portable public key read-only. It
+  never shows private material.
+- About shows the client, Qt, and protocol versions, the license, and notices.
+- Bookmarks lists saved nests with Connect and Remove. A bookmark is added
+  after a successful connection; connecting from one opens the Connect dialog
+  with the address prefilled.
+
 ## States
 
 Every major surface has explicit empty, loading, error, and disconnected
@@ -173,6 +188,7 @@ C03 captures these states in both themes:
 6. Settings, audio page.
 7. Composer focused with a draft.
 8. Error banner while reconnecting.
+9. Settings, appearance page.
 
 Each baseline is stored per platform under `tests/widgets/baselines/`.
 C03 commits the macOS baselines for the disconnected, connected (dark and

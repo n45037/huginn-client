@@ -188,6 +188,11 @@ ConnectDialog::ConnectDialog(model::ConnectionService& service, QWidget* parent)
             });
 }
 
+void ConnectDialog::setAddress(const QString& address) {
+    address_->setText(address);
+    address_->setFocus();
+}
+
 void ConnectDialog::startConnect() {
     const QString address = address_->text().trimmed();
     if (address.isEmpty()) {

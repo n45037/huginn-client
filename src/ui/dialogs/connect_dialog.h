@@ -39,6 +39,8 @@ class ConnectDialog final : public QDialog {
 public:
     explicit ConnectDialog(model::ConnectionService& service, QWidget* parent = nullptr);
 
+    void setAddress(const QString& address);
+
 private:
     void startConnect();
     void startSearch();

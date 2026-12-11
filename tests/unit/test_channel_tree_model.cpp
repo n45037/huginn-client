@@ -73,6 +73,7 @@ private slots:
     void updatesSpeakingWithoutReset();
     void rebuildsOnMembershipChange();
     void keepsRosterAcrossCommunityReset();
+    void updatesChannelUnread();
 };
 
 void ChannelTreeModelTest::buildsRoomsInPositionOrder() {
@@ -198,6 +199,21 @@ void ChannelTreeModelTest::keepsRosterAcrossCommunityReset() {
     const QModelIndex voice = model.indexForChannel(QStringLiteral("chn_voice"));
     QCOMPARE(model.rowCount(voice), 1);
     QVERIFY(model.index(0, 0, voice).data(ChannelTreeModel::SelfDeafRole).toBool());
+}
+
+void ChannelTreeModelTest::updatesChannelUnread() {
+    ChannelTreeModel model;
+    model.setCommunity(sample());
+    const QModelIndex text = model.indexForChannel(QStringLiteral("chn_text"));
+    QVERIFY(text.isValid());
+    QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
+    model.setChannelUnread(QStringLiteral("chn_text"), 9, true);
+    QCOMPARE(text.data(ChannelTreeModel::UnreadCountRole).toInt(), 9);
+    QVERIFY(text.data(ChannelTreeModel::MentionedRole).toBool());
+    QVERIFY(changes.count() >= 1);
+    model.setChannelUnread(QStringLiteral("chn_text"), 0, false);
+    QCOMPARE(text.data(ChannelTreeModel::UnreadCountRole).toInt(), 0);
+    QVERIFY(!text.data(ChannelTreeModel::MentionedRole).toBool());
 }
 
 QTEST_GUILESS_MAIN(ChannelTreeModelTest)

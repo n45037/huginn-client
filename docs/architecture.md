@@ -158,6 +158,18 @@ The session controller applies every gateway event to the database before
 acknowledging it. Sends insert an outbox row before the network call and retry
 with the same nonce. Reads and writes stay on the session thread.
 
+Presentation preferences (theme and notification choices) live in the
+platform `QSettings` store in `src/app/preferences.*`, so they work before a
+nest is connected. Service settings such as voice devices and transmission
+mode stay in the SQLite `settings` table. Bookmarks are rows in the SQLite
+`bookmarks` table, written on a successful session start and read on request
+through the session thread.
+
+Desktop notifications are best-effort. `src/ui/notifier.*` wraps a system tray
+icon where one exists. The app gates them on the preferences, the self user ID,
+the active channel, and the message's `mentions`/`mention_everyone` fields;
+they never reach the network.
+
 ## Voice
 
 `src/core/voice` owns the engine, the signaling bridge, and the lifecycle

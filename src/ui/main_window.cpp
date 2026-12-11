@@ -19,6 +19,8 @@
 #include "model/channel_tree_model.h"
 #include "model/chat_model.h"
 #include "ui/chat/chat_delegate.h"
+#include "ui/dialogs/bookmarks_dialog.h"
+#include "ui/dialogs/settings_dialog.h"
 #include "ui/dialogs/voice_audio_dialog.h"
 #include "ui/tree/channel_tree_delegate.h"
 
@@ -168,6 +170,7 @@ void MainWindow::buildMenus() {
     auto* aboutAction = huginnMenu->addAction(tr("&About Huginn"));
     connect(aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
     auto* settingsAction = huginnMenu->addAction(tr("&Settings…"));
+    settingsAction->setObjectName(QStringLiteral("settingsAction"));
     settingsAction->setShortcut(QKeySequence::Preferences);
     settingsAction->setToolTip(tr("Settings arrive in C12"));
     connect(settingsAction, &QAction::triggered, this, &MainWindow::settingsRequested);
@@ -197,7 +200,8 @@ void MainWindow::buildMenus() {
     connect(leaveVoiceAction_, &QAction::triggered, this, &MainWindow::voiceLeaveRequested);
     connectionMenu->addSeparator();
     auto* bookmarksAction = connectionMenu->addAction(tr("&Bookmarks"));
-    bookmarksAction->setEnabled(false);
+    bookmarksAction->setObjectName(QStringLiteral("bookmarksAction"));
+    connect(bookmarksAction, &QAction::triggered, this, &MainWindow::bookmarksRequested);
 
     auto* nestMenu = menuBar()->addMenu(tr("&Nest"));
     auto* noNests = nestMenu->addAction(tr("No saved nests"));
@@ -240,8 +244,9 @@ void MainWindow::buildToolbar() {
 
     auto* bookmarksAction =
         toolbar->addAction(style()->standardIcon(QStyle::SP_DirIcon), tr("Bookmarks"));
-    bookmarksAction->setEnabled(false);
-    bookmarksAction->setToolTip(tr("Bookmarks arrive in C12"));
+    bookmarksAction->setObjectName(QStringLiteral("bookmarksToolbarAction"));
+    bookmarksAction->setToolTip(tr("Open saved nests"));
+    connect(bookmarksAction, &QAction::triggered, this, &MainWindow::bookmarksRequested);
 
     nestBadge_ = new QLabel(tr("No nest"), toolbar);
     nestBadge_->setObjectName(QStringLiteral("nestBadge"));
@@ -285,8 +290,9 @@ void MainWindow::buildToolbar() {
 
     auto* settingsAction = toolbar->addAction(
         style()->standardIcon(QStyle::SP_FileDialogDetailedView), tr("Settings"));
-    settingsAction->setToolTip(tr("Audio settings (more in C12)"));
-    connect(settingsAction, &QAction::triggered, this, &MainWindow::audioSettingsRequested);
+    settingsAction->setObjectName(QStringLiteral("settingsToolbarAction"));
+    settingsAction->setToolTip(tr("Open settings"));
+    connect(settingsAction, &QAction::triggered, this, &MainWindow::settingsRequested);
 }
 
 QWidget* MainWindow::buildLeftPane() {
@@ -774,6 +780,31 @@ void MainWindow::setTransmissionMode(huginn::model::TransmissionMode mode) {
     renderVoiceStrip();
 }
 
+void MainWindow::openBookmarksDialog(const huginn::model::BookmarkList& bookmarks) {
+    huginn::ui::BookmarksDialog dialog(bookmarks, this);
+    connect(&dialog, &huginn::ui::BookmarksDialog::connectRequested, this,
+            &MainWindow::bookmarkConnectRequested);
+    connect(&dialog, &huginn::ui::BookmarksDialog::removeRequested, this,
+            &MainWindow::bookmarkRemoveRequested);
+    dialog.exec();
+}
+
+void MainWindow::openSettingsDialog(const QString& theme, bool desktopNotifications,
+                                    bool mentionsOnly, const QString& publicKey,
+                                    const QString& displayName) {
+    if (voiceAudioDialog_ != nullptr) {
+        return;
+    }
+    huginn::ui::SettingsDialog dialog(theme, desktopNotifications, mentionsOnly, publicKey,
+                                      displayName, aboutText_, transmissionMode_, this);
+    connect(&dialog, &huginn::ui::SettingsDialog::themeChanged, this, &MainWindow::themeChanged);
+    connect(&dialog, &huginn::ui::SettingsDialog::notificationSettingsChanged, this,
+            &MainWindow::notificationSettingsChanged);
+    connect(&dialog, &huginn::ui::SettingsDialog::audioSettingsRequested, this,
+            &MainWindow::audioSettingsRequested);
+    dialog.exec();
+}
+
 void MainWindow::setMicrophoneLevel(double level) {
     if (voiceLevel_ != nullptr) {
         voiceLevel_->setValue(qBound(0, qRound(level * 400.0), 100));
@@ -838,6 +869,9 @@ QString MainWindow::voiceChannelNameFor(const QString& channelId) const {
 
 void MainWindow::openChannel(const QString& channelId, const QString& title) {
     currentChannelId_ = channelId;
+    if (channelModel_ != nullptr) {
+        channelModel_->setChannelUnread(channelId, 0, false);
+    }
     tabs_->setTabText(1, title.isEmpty() ? tr("Channel") : title);
     chatModel_->clear();
     composer_->setEnabled(!channelId.isEmpty() && state_ == huginn::model::ConnectionState::Online);
@@ -854,8 +888,33 @@ void MainWindow::setMessages(QVector<huginn::model::ChatMessage> messages) {
 }
 
 void MainWindow::appendMessage(const huginn::model::ChatMessage& message) {
+    if (message.channelId != currentChannelId_) {
+        return;
+    }
     chatModel_->appendMessage(message);
     chatView_->scrollToBottom();
+}
+
+void MainWindow::noteMessage(const QString& channelId, bool mentioned) {
+    if (channelId.isEmpty() || channelId == currentChannelId_ || channelModel_ == nullptr) {
+        return;
+    }
+    const QModelIndex index = channelModel_->indexForChannel(channelId);
+    if (!index.isValid()) {
+        return;
+    }
+    const int unread = index.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt();
+    const bool alreadyMentioned =
+        index.data(huginn::model::ChannelTreeModel::MentionedRole).toBool();
+    channelModel_->setChannelUnread(channelId, unread + 1, alreadyMentioned || mentioned);
+}
+
+QString MainWindow::currentChannelId() const {
+    return currentChannelId_;
+}
+
+QString MainWindow::channelName(const QString& channelId) const {
+    return voiceChannelNameFor(channelId);
 }
 
 void MainWindow::setDraft(const QString& text) {

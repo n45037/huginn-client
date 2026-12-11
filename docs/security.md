@@ -103,15 +103,19 @@ follow an unvalidated URL.
 
 ## Settings and notifications
 
-- Settings live only in the local SQLite `settings` table and service memory.
-  The config file and environment are startup defaults; a persisted record may
-  override them. Sanitize every loaded record and ignore corrupt records.
+- Service settings (voice devices, transmission mode) live in the local SQLite
+  `settings` table. Presentation preferences (theme, desktop notifications) use
+  the platform `QSettings` store so they work before a nest is connected. The
+  config file and environment are startup defaults; a persisted record may
+  override them. Sanitize every loaded record and ignore corrupt records. Never
+  use either store for secrets.
 - Never persist private keys, recovery phrases, access tokens, refresh tokens,
   or passwords in settings.
 - Desktop notifications may show an author name and message text on the user's
   desktop. They are optional, fire only for newly created non-self messages in
   inactive channels, and never go to the nest or an analytics service. Do not
-  log notification bodies.
+  log notification bodies. Mentions-only mode uses the server's `mentions` and
+  `mention_everyone` fields, not text matching.
 - The window title and any badge contain only a count and the app name.
 
 ## Logging and crash reports

@@ -133,6 +133,7 @@ private slots:
     void appliesVoiceStateAndSpeaking();
     void listenOnlyMembersDoNotPublish();
     void loadsAndSavesVoicePreferences();
+    void bookmarksRoundTrip();
     void fatalVoiceErrorLeaves();
 };
 
@@ -553,6 +554,35 @@ void SessionTest::loadsAndSavesVoicePreferences() {
              qPrintable(error));
     QCOMPARE(database.setting(QStringLiteral("voice.transmission_mode")),
              QStringLiteral("voice_activity"));
+}
+
+void SessionTest::bookmarksRoundTrip() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy loaded(&session, &huginn::session::SessionController::bookmarksLoaded);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+
+    session.requestBookmarks();
+    QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 1, 5000);
+    auto bookmarks = qvariant_cast<huginn::model::BookmarkList>(loaded.constLast().at(0));
+    QCOMPARE(bookmarks.size(), 1);
+    QCOMPARE(bookmarks.constFirst().url, QStringLiteral("http://127.0.0.1:1"));
+    QCOMPARE(bookmarks.constFirst().displayName, QStringLiteral("Test Nest"));
+
+    session.removeBookmark(bookmarks.constFirst().url);
+    QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 2, 5000);
+    bookmarks = qvariant_cast<huginn::model::BookmarkList>(loaded.constLast().at(0));
+    QVERIFY(bookmarks.isEmpty());
+    session.stop();
 }
 
 void SessionTest::fatalVoiceErrorLeaves() {

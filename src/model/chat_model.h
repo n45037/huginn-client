@@ -19,6 +19,7 @@
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 namespace huginn::model {
@@ -32,9 +33,18 @@ struct ChatMessage {
     QString createdAt;
     QString editedAt;
     QString timeText;
+    QStringList mentionedUserIds;
+    bool mentionEveryone = false;
+    bool mentionedMe = false;
     bool pending = false;
     bool failed = false;
 };
+
+/// True when a newly appended message should raise a local desktop
+/// notification. Self messages, the active channel, and (in mentions-only
+/// mode) non-mentions are ignored.
+[[nodiscard]] bool shouldNotifyMessage(const ChatMessage& message, const QString& selfUserId,
+                                       const QString& activeChannelId, bool mentionsOnly);
 
 /// A flat, append-only chat timeline. The session controller owns the message
 /// cache; the model only renders value rows.

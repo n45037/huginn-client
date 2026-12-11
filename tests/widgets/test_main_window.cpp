@@ -73,6 +73,7 @@ ShellState connectedState() {
     general.channels.append(text);
     ChannelRow offTopic;
     offTopic.name = QStringLiteral("# off-topic");
+    offTopic.unreadCount = 2;
     general.channels.append(offTopic);
 
     RoomRow voice;
@@ -117,7 +118,7 @@ huginn::model::CommunityState communityForTest() {
     offTopic.id = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW");
     offTopic.name = QStringLiteral("# off-topic");
     offTopic.topic.clear();
-    offTopic.unreadCount = 0;
+    offTopic.unreadCount = 2;
     offTopic.mentioned = false;
     huginn::model::CommunityChannel lounge;
     lounge.id = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX");
@@ -240,6 +241,7 @@ private slots:
     void reconnectingShell();
     void composerSendsAndEmitsDrafts();
     void voiceControlsAndRoster();
+    void incomingMessagesMarkUnread();
     void screenshots_data();
     void screenshots();
 };
@@ -459,6 +461,12 @@ void MainWindowTest::voiceControlsAndRoster() {
     QCOMPARE(pttSpy.count(), 4);
     QCOMPARE(pttSpy.at(3).at(0).toBool(), false);
 
+    auto* settingsAction = window.findChild<QAction*>(QStringLiteral("settingsAction"));
+    QVERIFY(settingsAction);
+    QSignalSpy settingsSpy(&window, &MainWindow::settingsRequested);
+    settingsAction->trigger();
+    QCOMPARE(settingsSpy.count(), 1);
+
     auto* audioAction = window.findChild<QAction*>(QStringLiteral("audioSettingsAction"));
     QVERIFY(audioAction);
     QSignalSpy audioSpy(&window, &MainWindow::audioSettingsRequested);
@@ -468,6 +476,55 @@ void MainWindowTest::voiceControlsAndRoster() {
     window.clearVoiceChannel();
     QCOMPARE(label->text(), QStringLiteral("Voice: not connected"));
     QVERIFY(!mic->isEnabled());
+}
+
+void MainWindowTest::incomingMessagesMarkUnread() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    MainWindow window(QStringLiteral("about"));
+    window.setShellState(connectedState());
+    window.setCommunity(communityForTest());
+    window.openChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+                       QStringLiteral("# general"));
+    window.show();
+    QCoreApplication::processEvents();
+
+    auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"));
+    QVERIFY(tree);
+    auto* model = qobject_cast<huginn::model::ChannelTreeModel*>(tree->model());
+    QVERIFY(model);
+    const QModelIndex offTopic =
+        model->indexForChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW"));
+    QVERIFY(offTopic.isValid());
+    QCOMPARE(offTopic.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 2);
+
+    window.noteMessage(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW"), false);
+    QCOMPARE(offTopic.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 3);
+    window.noteMessage(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW"), true);
+    QCOMPARE(offTopic.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 4);
+    QVERIFY(offTopic.data(huginn::model::ChannelTreeModel::MentionedRole).toBool());
+
+    window.noteMessage(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"), true);
+    const QModelIndex general =
+        model->indexForChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    QCOMPARE(general.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 0);
+
+    auto* chat = window.findChild<QListView*>(QStringLiteral("chatView"));
+    QVERIFY(chat);
+    auto* chatModel = qobject_cast<huginn::model::ChatModel*>(chat->model());
+    QVERIFY(chatModel);
+    QCOMPARE(chatModel->rowCount(), 0);
+    huginn::model::ChatMessage other;
+    other.id = QStringLiteral("msg_other");
+    other.channelId = QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW");
+    other.authorName = QStringLiteral("Ben");
+    other.content = QStringLiteral("elsewhere");
+    window.appendMessage(other);
+    QCOMPARE(chatModel->rowCount(), 0);
+
+    window.openChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW"),
+                       QStringLiteral("# off-topic"));
+    QCOMPARE(offTopic.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 0);
+    QVERIFY(!offTopic.data(huginn::model::ChannelTreeModel::MentionedRole).toBool());
 }
 
 void MainWindowTest::screenshots_data() {

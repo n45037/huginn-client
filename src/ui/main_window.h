@@ -18,6 +18,7 @@
 
 #include "model/chat_model.h"
 #include "model/community_state.h"
+#include "model/settings.h"
 #include "model/shell_state.h"
 #include "model/voice_state.h"
 
@@ -75,15 +76,24 @@ public:
     void setTransmissionMode(huginn::model::TransmissionMode mode);
     void setMicrophoneLevel(double level);
     void showError(const QString& message);
+    void noteMessage(const QString& channelId, bool mentioned);
+    [[nodiscard]] QString currentChannelId() const;
+    [[nodiscard]] QString channelName(const QString& channelId) const;
     void openVoiceAudioDialog(const QVector<huginn::model::VoiceDevice>& inputs,
                               const QVector<huginn::model::VoiceDevice>& outputs, int inputIndex,
                               int outputIndex, huginn::model::TransmissionMode mode);
+    void openSettingsDialog(const QString& theme, bool desktopNotifications, bool mentionsOnly,
+                            const QString& publicKey, const QString& displayName);
+    void openBookmarksDialog(const huginn::model::BookmarkList& bookmarks);
 
 signals:
     void connectRequested();
     void disconnectRequested();
     void identityRequested();
     void settingsRequested();
+    void bookmarksRequested();
+    void bookmarkConnectRequested(const QString& url);
+    void bookmarkRemoveRequested(const QString& url);
     void channelSelected(const QString& channelId);
     void messageSubmitted(const QString& channelId, const QString& text);
     void draftChanged(const QString& channelId, const QString& text);
@@ -92,6 +102,8 @@ signals:
     void selfMuteRequested(bool muted);
     void selfDeafenRequested(bool deafened);
     void audioSettingsRequested();
+    void themeChanged(const QString& theme);
+    void notificationSettingsChanged(bool desktopNotifications, bool mentionsOnly);
     void inputDeviceSelected(int index);
     void outputDeviceSelected(int index);
     void transmissionModeChanged(huginn::model::TransmissionMode mode);
