@@ -96,12 +96,11 @@ inline huginn::api::NestDiscovery makeDiscovery(const QUrl& gatewayUrl,
 
 inline huginn::api::AuthTokens makeTokens() {
     huginn::api::AuthTokens tokens;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
     tokens.accessToken = QStringLiteral("access-token-0123456789");
     tokens.refreshToken = QStringLiteral("refresh-token-0123456789");
-    tokens.accessExpiresAt =
-        QDateTime::fromString(QStringLiteral("2026-12-10T12:15:00.000Z"), Qt::ISODateWithMs);
-    tokens.refreshExpiresAt =
-        QDateTime::fromString(QStringLiteral("2027-01-09T12:00:00.000Z"), Qt::ISODateWithMs);
+    tokens.accessExpiresAt = now.addSecs(15 * 60);
+    tokens.refreshExpiresAt = now.addDays(30);
     tokens.userId = QString::fromLatin1(kUserId);
     tokens.displayName = QStringLiteral("Ada");
     tokens.publicKey = QStringLiteral("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");

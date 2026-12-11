@@ -189,6 +189,7 @@ private slots:
     void bookmarksRoundTrip();
     void fatalVoiceErrorLeaves();
     void appliesCommunityEvents();
+    void prunesStaleCachedCommunity();
     void refreshesTokensAndReidentifies();
     void managesCommunityWithPermissions();
 };
@@ -766,6 +767,60 @@ void SessionTest::appliesCommunityEvents() {
              qPrintable(error));
     QVERIFY(database.members(discovery.nestId).isEmpty());
     QCOMPARE(database.roles(discovery.nestId).size(), 1);
+}
+
+void SessionTest::prunesStaleCachedCommunity() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    routeEmptyCommunity(http);
+
+    const auto discovery = fakegateway::makeDiscovery(
+        gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1")));
+    QString error;
+    huginn::store::Database database;
+    QVERIFY2(database.open(dir.path() + QStringLiteral("/cache.sqlite"), &error),
+             qPrintable(error));
+    huginn::store::RoomRow room;
+    room.nestId = discovery.nestId;
+    room.roomId = QStringLiteral("rm_stale");
+    room.name = QStringLiteral("Stale");
+    QVERIFY2(database.saveRoom(room, &error), qPrintable(error));
+    huginn::store::ChannelRow channel;
+    channel.nestId = discovery.nestId;
+    channel.channelId = QStringLiteral("chn_stale");
+    channel.roomId = room.roomId;
+    channel.type = QStringLiteral("text");
+    channel.name = QStringLiteral("# stale");
+    QVERIFY2(database.saveChannel(channel, &error), qPrintable(error));
+    QVERIFY2(database.saveMember(discovery.nestId, QStringLiteral("usr_stale"),
+                                 R"({"user":{"id":"usr_stale","display_name":"Stale"},)"
+                                 R"("nickname":null,"roles":["role_stale"]})",
+                                 &error),
+             qPrintable(error));
+    QVERIFY2(database.saveRole(discovery.nestId, QStringLiteral("role_stale"),
+                               R"({"id":"role_stale","name":"Stale","permissions":"0",)"
+                               R"("position":0})",
+                               &error),
+             qPrintable(error));
+    database.close();
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy community(&session, &huginn::session::SessionController::communityChanged);
+    session.start(discovery, fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+    session.stop();
+
+    QVERIFY2(database.open(dir.path() + QStringLiteral("/cache.sqlite"), &error),
+             qPrintable(error));
+    QVERIFY(database.rooms(discovery.nestId).isEmpty());
+    QVERIFY(database.channels(discovery.nestId).isEmpty());
+    QVERIFY(database.members(discovery.nestId).isEmpty());
+    QVERIFY(database.roles(discovery.nestId).isEmpty());
 }
 
 void SessionTest::refreshesTokensAndReidentifies() {

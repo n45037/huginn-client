@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSet>
 #include <QTimer>
 #include <QUuid>
 
@@ -1430,7 +1431,12 @@ void SessionController::saveCommunityToCache() {
     if (!database_.isOpen()) {
         return;
     }
+    QSet<QString> roomIds;
+    QSet<QString> channelIds;
+    QSet<QString> memberIds;
+    QSet<QString> roleIds;
     for (const auto& room : community_.rooms) {
+        roomIds.insert(room.id);
         store::RoomRow row;
         row.nestId = discovery_.nestId;
         row.roomId = room.id;
@@ -1439,6 +1445,7 @@ void SessionController::saveCommunityToCache() {
         database_.saveRoom(row);
     }
     for (const auto& channel : community_.channels) {
+        channelIds.insert(channel.id);
         store::ChannelRow row;
         row.nestId = discovery_.nestId;
         row.channelId = channel.id;
@@ -1452,10 +1459,38 @@ void SessionController::saveCommunityToCache() {
         database_.saveChannel(row);
     }
     for (const auto& member : community_.members) {
+        memberIds.insert(member.userId);
         saveMemberToCache(member);
     }
     for (const auto& role : community_.roles) {
+        roleIds.insert(role.id);
         saveRoleToCache(role);
+    }
+    // A full sync is authoritative. Drop rows that disappeared while this
+    // client was offline so stale members and roles do not survive a restart.
+    QString error;
+    for (const auto& room : database_.rooms(discovery_.nestId)) {
+        if (!roomIds.contains(room.roomId)) {
+            database_.deleteRoom(discovery_.nestId, room.roomId, &error);
+        }
+    }
+    for (const auto& channel : database_.channels(discovery_.nestId)) {
+        if (!channelIds.contains(channel.channelId)) {
+            database_.deleteChannel(discovery_.nestId, channel.channelId, &error);
+        }
+    }
+    for (const auto& member : database_.members(discovery_.nestId)) {
+        if (!memberIds.contains(member.id)) {
+            database_.deleteMember(discovery_.nestId, member.id, &error);
+        }
+    }
+    for (const auto& role : database_.roles(discovery_.nestId)) {
+        if (!roleIds.contains(role.id)) {
+            database_.deleteRole(discovery_.nestId, role.id, &error);
+        }
+    }
+    if (!error.isEmpty()) {
+        emit errorOccurred(error);
     }
 }
 
