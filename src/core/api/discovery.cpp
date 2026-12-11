@@ -76,7 +76,15 @@ bool parseMajor(const QString& version, int* major) {
 } // namespace
 
 bool NestDiscovery::feature(const QString& name) const {
-    return features.value(name, false);
+    if (features.contains(name)) {
+        return features.value(name);
+    }
+    // v1 media flags are additive: an absent `voice` or `video` inherits the
+    // umbrella `media` flag.
+    if (name == QStringLiteral("voice") || name == QStringLiteral("video")) {
+        return features.value(QStringLiteral("media"), false);
+    }
+    return false;
 }
 
 int supportedApiMajor() {

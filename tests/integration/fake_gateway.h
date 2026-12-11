@@ -90,6 +90,7 @@ inline huginn::api::NestDiscovery makeDiscovery(const QUrl& gatewayUrl,
     discovery.apiBaseUrl = apiBaseUrl;
     discovery.gatewayUrl = gatewayUrl;
     discovery.gatewayVersion = 1;
+    discovery.features.insert(QStringLiteral("media"), true);
     return discovery;
 }
 

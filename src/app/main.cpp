@@ -23,7 +23,6 @@
 #include "core/identity/identity_manager.h"
 #include "core/identity/secure_store.h"
 #include "core/session/session_controller.h"
-#include "core/voice/voice_engine.h"
 #include "model/community_state.h"
 #include "model/connection_service.h"
 #include "model/shell_state.h"
@@ -180,10 +179,7 @@ int main(int argc, char* argv[]) {
     qRegisterMetaType<huginn::api::NestDiscovery>("huginn::api::NestDiscovery");
     qRegisterMetaType<huginn::api::AuthTokens>("huginn::api::AuthTokens");
 
-    const auto voice = huginn::voice::create_voice_engine();
     qInfo().noquote() << huginn::build_info::summary();
-    qInfo().noquote() << "voice backend:" << voice->backendName()
-                      << "available:" << voice->available();
 
     const QString aboutText =
         QStringLiteral("Huginn Client %1\nQt %2\nhuginn-protocol %3\n\nAGPL-3.0-or-later")

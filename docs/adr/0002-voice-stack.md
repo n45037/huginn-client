@@ -97,6 +97,27 @@ PulseAudio ADM is fixed by the ALSA-only feature. The Windows tree size includes
 vcpkg build and package staging, so it is not comparable with the installed-only
 numbers above; the library sizes are.
 
+## C10 implementation notes
+
+- The engine creates the `AudioDeviceModule` itself and owns it through the
+  factory. The ADM lives on the engine's worker thread: creation, enumeration,
+  selection, and release all run there. Releasing it from the session thread
+  trips libwebrtc's `AudioDeviceBuffer` thread check.
+- Peer connections, offers, answers, and ICE use the engine signaling thread.
+  Session-controller callbacks are marshalled to the session thread with queued
+  invocations.
+- The peer is the polite endpoint. A server offer that arrives while a local
+  offer is outstanding rolls the local offer back, answers the server, and
+  sends a fresh offer with a new negotiation ID.
+- Opus DTX, FEC, and `maxaveragebitrate` are written into the offer SDP from the
+  media policy. The public factory API does not expose a frame duration other
+  than 20 ms; a nest that requires 10, 40, or 60 ms receives a clean error and
+  leave.
+- Remote audio is rendered by libwebrtc's audio mixer. The peer keeps the
+  received audio tracks so deafen and server-deafen can disable playout.
+- The microphone test uses a separate, short-lived ADM and does not start
+  during automated tests.
+
 ## Alternatives considered
 
 | Alternative | Why not |

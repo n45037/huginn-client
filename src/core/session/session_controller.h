@@ -26,6 +26,7 @@
 #include "model/chat_model.h"
 #include "model/community_state.h"
 #include "model/shell_state.h"
+#include "model/voice_state.h"
 
 #include <QJsonObject>
 #include <QObject>
@@ -75,11 +76,30 @@ public:
     void sendMessage(const QString& channelId, const QString& content);
     void saveDraft(const QString& channelId, const QString& text);
 
-    /// Joins a voice channel over REST. Signaling is forwarded to the gateway;
-    /// the media peer is wired in the C10 continuation.
+    /// Joins a voice channel over REST. Signaling is forwarded to the gateway,
+    /// and the media peer is created after the join response.
     void joinVoice(const QString& channelId, bool selfMute, bool selfDeaf);
     void leaveVoice();
     void sendVoiceSignal(const QJsonObject& data);
+
+    /// Local voice controls. Mute and deafen are optimistic, then persisted
+    /// with a REST PATCH; server state is authoritative when it arrives.
+    void setSelfMuted(bool muted);
+    void setSelfDeafened(bool deafened);
+    void setTransmissionMode(huginn::voice::TransmissionMode mode);
+    void setPushToTalkActive(bool active);
+
+    /// Audio device enumeration and selection. The engine is created lazily,
+    /// so these may be called before joining a voice channel.
+    [[nodiscard]] QVector<huginn::voice::VoiceDevice> inputDevices();
+    [[nodiscard]] QVector<huginn::voice::VoiceDevice> outputDevices();
+    bool selectInputDevice(int index);
+    bool selectOutputDevice(int index);
+
+    /// A local microphone check while not publishing media. Levels arrive on
+    /// `microphoneLevel` from the audio thread.
+    void startMicrophoneTest();
+    void stopMicrophoneTest();
 
     void flushOutbox();
 
@@ -95,6 +115,10 @@ signals:
     void voiceJoined(const huginn::api::ApiVoiceSession& session);
     void voiceLeft();
     void voiceSignalReceived(const QJsonObject& data);
+    void voiceRosterChanged(const huginn::model::VoiceRoster& roster);
+    void voiceSpeakingChanged(const QString& userId, bool speaking);
+    void selfVoiceStateChanged(bool muted, bool deafened);
+    void microphoneLevel(double level);
     void resyncRequired();
     void outboxSent(const QString& nonce);
     void errorOccurred(const QString& message);
@@ -104,6 +128,15 @@ private:
     void startVoicePeer();
     void stopVoicePeer();
     void handleVoiceSignal(const QJsonObject& data);
+    void applyVoiceState(const QJsonObject& data);
+    void applyVoiceSpeaking(const QJsonObject& data);
+    void updateSelfVoiceState(std::optional<bool> mute, std::optional<bool> deafen);
+    void applyVoiceGates();
+    void seedVoiceRoster(const api::ApiVoiceSession& session);
+    void clearVoiceRoster();
+    void publishVoiceRoster();
+    [[nodiscard]] bool canSpeak() const;
+    [[nodiscard]] voice::VoiceEngine* voiceEngine();
     void syncCommunity();
     void loadCachedCommunity();
     void saveCommunityToCache();
@@ -128,6 +161,10 @@ private:
     std::optional<api::ApiVoiceSession> voiceSession_;
     std::unique_ptr<voice::VoiceEngine> voiceEngine_;
     std::unique_ptr<voice::VoicePeer> voicePeer_;
+    std::unique_ptr<voice::MicrophoneTest> microphoneTest_;
+    model::VoiceRoster voiceRoster_;
+    voice::TransmissionMode transmissionMode_ = voice::TransmissionMode::Continuous;
+    bool pushToTalkActive_ = false;
 };
 
 } // namespace huginn::session

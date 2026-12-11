@@ -142,6 +142,27 @@ void HttpClient::postJson(const QUrl& url, const QByteArray& body, const QByteAr
     send(manager_->post(request, body), std::move(callback));
 }
 
+void HttpClient::patchJson(const QUrl& url, const QByteArray& body, const QByteArray& bearer,
+                           Callback callback) {
+    QString reason;
+    if (!allowedUrl(url, &reason)) {
+        HttpResponse response;
+        setError(response.error, 0, QStringLiteral("invalid_url"), reason);
+        callback(std::move(response));
+        return;
+    }
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Accept", "application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(kTimeoutMs);
+    if (!bearer.isEmpty()) {
+        request.setRawHeader("Authorization", "Bearer " + bearer);
+    }
+    send(manager_->sendCustomRequest(request, "PATCH", body), std::move(callback));
+}
+
 void HttpClient::deleteResource(const QUrl& url, const QByteArray& bearer, Callback callback) {
     QString reason;
     if (!allowedUrl(url, &reason)) {

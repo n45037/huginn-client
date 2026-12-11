@@ -26,6 +26,7 @@
 #include <QMetaType>
 
 #include <functional>
+#include <optional>
 
 namespace huginn::api {
 
@@ -72,6 +73,30 @@ struct ApiIceServer {
     QString credential;
 };
 
+struct ApiVoiceMediaPolicy {
+    QStringList audioCodecs;
+    QStringList videoCodecs;
+    int sampleRateHz = 48000;
+    int channels = 1;
+    int frameDurationMs = 20;
+    int maxBitrateBps = 64000;
+    bool dtx = false;
+    bool fec = true;
+    int maxParticipants = 0;
+};
+
+struct ApiVoiceParticipant {
+    QString channelId;
+    QString userId;
+    QString sessionId;
+    bool selfMute = false;
+    bool selfDeaf = false;
+    bool serverMute = false;
+    bool serverDeaf = false;
+    bool selfVideo = false;
+    bool selfStream = false;
+};
+
 struct ApiVoiceSession {
     QString sessionId;
     QString channelId;
@@ -84,7 +109,8 @@ struct ApiVoiceSession {
     bool serverDeaf = false;
     bool polite = false;
     QVector<ApiIceServer> iceServers;
-    int maxParticipants = 0;
+    ApiVoiceMediaPolicy media;
+    QVector<ApiVoiceParticipant> participants;
 };
 
 struct ApiRole {
@@ -120,6 +146,9 @@ public:
     void joinVoice(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
                    bool selfMute, bool selfDeaf,
                    std::function<void(ApiVoiceSession, ApiError)> callback);
+    void updateVoice(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
+                     std::optional<bool> selfMute, std::optional<bool> selfDeaf,
+                     std::function<void(ApiVoiceSession, ApiError)> callback);
     void leaveVoice(const QUrl& apiBaseUrl, const QString& accessToken, const QString& channelId,
                     std::function<void(ApiError)> callback);
 

@@ -51,6 +51,8 @@ public:
     void get(const QUrl& url, const QByteArray& bearer, Callback callback);
     void postJson(const QUrl& url, const QByteArray& body, const QByteArray& bearer,
                   Callback callback);
+    void patchJson(const QUrl& url, const QByteArray& body, const QByteArray& bearer,
+                   Callback callback);
     void deleteResource(const QUrl& url, const QByteArray& bearer, Callback callback);
 
     /// True for https URLs anywhere, or http URLs on localhost, 127.0.0.0/8, or

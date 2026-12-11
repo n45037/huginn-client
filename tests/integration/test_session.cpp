@@ -20,7 +20,9 @@
 #include "fake_gateway.h"
 #include "fake_http_server.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -32,6 +34,76 @@ namespace {
 
 constexpr const char* kChannelId = "chn_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 constexpr const char* kMessageId = "msg_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+QJsonObject voiceState(const QString& userId, const QString& channelId, const QString& sessionId,
+                       bool selfMute = false, bool selfDeaf = false, bool serverMute = false,
+                       bool serverDeaf = false) {
+    QJsonObject data;
+    data[QStringLiteral("channel_id")] =
+        channelId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(channelId);
+    data[QStringLiteral("user_id")] = userId;
+    data[QStringLiteral("self_mute")] = selfMute;
+    data[QStringLiteral("self_deaf")] = selfDeaf;
+    data[QStringLiteral("server_mute")] = serverMute;
+    data[QStringLiteral("server_deaf")] = serverDeaf;
+    if (!sessionId.isEmpty()) {
+        data[QStringLiteral("voice_session_id")] = sessionId;
+    }
+    data[QStringLiteral("self_video")] = false;
+    data[QStringLiteral("self_stream")] = false;
+    return data;
+}
+
+QJsonObject voiceSession(bool selfMute = false, bool selfDeaf = false) {
+    QJsonObject opus;
+    opus[QStringLiteral("sample_rate_hz")] = 48000;
+    opus[QStringLiteral("channels")] = 1;
+    opus[QStringLiteral("frame_duration_ms")] = 20;
+    opus[QStringLiteral("max_bitrate_bps")] = 64000;
+    opus[QStringLiteral("dtx")] = true;
+    opus[QStringLiteral("fec")] = true;
+    QJsonObject media;
+    media[QStringLiteral("audio_codecs")] = QJsonArray{QStringLiteral("opus")};
+    media[QStringLiteral("video_codecs")] = QJsonArray{};
+    media[QStringLiteral("opus")] = opus;
+    media[QStringLiteral("max_participants")] = 10;
+
+    QJsonArray participants;
+    QJsonObject self;
+    self[QStringLiteral("channel_id")] = QStringLiteral("chn_a");
+    self[QStringLiteral("user_id")] = QString::fromLatin1(fakegateway::kUserId);
+    self[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0001");
+    self[QStringLiteral("self_mute")] = selfMute;
+    self[QStringLiteral("self_deaf")] = selfDeaf;
+    self[QStringLiteral("server_mute")] = false;
+    self[QStringLiteral("server_deaf")] = false;
+    participants.append(self);
+    QJsonObject other;
+    other[QStringLiteral("channel_id")] = QStringLiteral("chn_a");
+    other[QStringLiteral("user_id")] = QStringLiteral("usr_b");
+    other[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0002");
+    other[QStringLiteral("self_mute")] = false;
+    other[QStringLiteral("self_deaf")] = false;
+    other[QStringLiteral("server_mute")] = false;
+    other[QStringLiteral("server_deaf")] = false;
+    participants.append(other);
+
+    QJsonObject session;
+    session[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0001");
+    session[QStringLiteral("channel_id")] = QStringLiteral("chn_a");
+    session[QStringLiteral("user_id")] = QString::fromLatin1(fakegateway::kUserId);
+    session[QStringLiteral("self_mute")] = selfMute;
+    session[QStringLiteral("self_deaf")] = selfDeaf;
+    session[QStringLiteral("self_video")] = false;
+    session[QStringLiteral("self_stream")] = false;
+    session[QStringLiteral("server_mute")] = false;
+    session[QStringLiteral("server_deaf")] = false;
+    session[QStringLiteral("polite")] = true;
+    session[QStringLiteral("ice_servers")] = QJsonArray{};
+    session[QStringLiteral("media")] = media;
+    session[QStringLiteral("participants")] = participants;
+    return session;
+}
 
 QJsonObject messageData() {
     QJsonObject author;
@@ -57,6 +129,10 @@ private slots:
     void flushesTheOutbox();
     void runsOnItsOwnThread();
     void joinsAndSignalsVoice();
+    void updatesSelfVoiceState();
+    void appliesVoiceStateAndSpeaking();
+    void listenOnlyMembersDoNotPublish();
+    void fatalVoiceErrorLeaves();
 };
 
 void SessionTest::persistsDispatchAndAcknowledges() {
@@ -167,28 +243,8 @@ void SessionTest::joinsAndSignalsVoice() {
     QVERIFY(gateway.ready());
     FakeHttpServer http;
     QVERIFY(http.ready());
-    const QByteArray voiceSession = R"json({
-  "voice_session_id": "voice-session-0001",
-  "channel_id": "chn_a",
-  "user_id": "usr_a",
-  "self_mute": false,
-  "self_deaf": false,
-  "self_video": false,
-  "self_stream": false,
-  "server_mute": false,
-  "server_deaf": false,
-  "polite": true,
-  "ice_servers": [],
-  "media": {
-    "audio_codecs": ["opus"],
-    "video_codecs": [],
-    "opus": {"sample_rate_hz": 48000, "channels": 1, "frame_duration_ms": 20,
-             "max_bitrate_bps": 64000, "dtx": true, "fec": true},
-    "max_participants": 10
-  },
-  "participants": []
-})json";
-    http.routeJson("POST", "/api/v1/channels/chn_a/voice", voiceSession);
+    const QByteArray sessionJson = QJsonDocument(voiceSession()).toJson(QJsonDocument::Compact);
+    http.routeJson("POST", "/api/v1/channels/chn_a/voice", sessionJson);
     http.routeJson("DELETE", "/api/v1/channels/chn_a/voice", "{}");
 
     huginn::session::SessionController session(dir.path());
@@ -245,6 +301,244 @@ void SessionTest::joinsAndSignalsVoice() {
 
     session.leaveVoice();
     QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
+    session.stop();
+}
+
+void SessionTest::updatesSelfVoiceState() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    QByteArray patchedBody;
+    http.routeJson("POST", "/api/v1/channels/chn_a/voice",
+                   QJsonDocument(voiceSession()).toJson(QJsonDocument::Compact));
+    http.routeJson("DELETE", "/api/v1/channels/chn_a/voice", "{}");
+    http.route("PATCH", "/api/v1/channels/chn_a/voice",
+               [&patchedBody](const FakeHttpServer::Request& request) {
+                   patchedBody = request.body;
+                   const auto body = QJsonDocument::fromJson(request.body).object();
+                   FakeHttpServer::Response response;
+                   response.body =
+                       QJsonDocument(
+                           voiceSession(body.value(QStringLiteral("self_mute")).toBool(false),
+                                        body.value(QStringLiteral("self_deaf")).toBool(false)))
+                           .toJson(QJsonDocument::Compact);
+                   return response;
+               });
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy joined(&session, &huginn::session::SessionController::voiceJoined);
+    QSignalSpy self(&session, &huginn::session::SessionController::selfVoiceStateChanged);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    session.joinVoice(QStringLiteral("chn_a"), false, false);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+
+    session.setSelfMuted(true);
+    QTRY_COMPARE_WITH_TIMEOUT(self.size(), 1, 5000);
+    QCOMPARE(self.at(0).at(0).toBool(), true);
+    QCOMPARE(self.at(0).at(1).toBool(), false);
+    QTRY_VERIFY_WITH_TIMEOUT(!patchedBody.isEmpty(), 5000);
+    auto request = QJsonDocument::fromJson(patchedBody).object();
+    QCOMPARE(request.value(QStringLiteral("self_mute")).toBool(), true);
+    QVERIFY(!request.contains(QStringLiteral("self_deaf")));
+
+    patchedBody.clear();
+    session.setSelfDeafened(true);
+    QTRY_COMPARE_WITH_TIMEOUT(self.size(), 2, 5000);
+    QCOMPARE(self.at(1).at(0).toBool(), true);
+    QCOMPARE(self.at(1).at(1).toBool(), true);
+    QTRY_VERIFY_WITH_TIMEOUT(!patchedBody.isEmpty(), 5000);
+    request = QJsonDocument::fromJson(patchedBody).object();
+    QVERIFY(!request.contains(QStringLiteral("self_mute")));
+    QCOMPARE(request.value(QStringLiteral("self_deaf")).toBool(), true);
+    session.leaveVoice();
+    session.stop();
+}
+
+void SessionTest::appliesVoiceStateAndSpeaking() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    http.routeJson("POST", "/api/v1/channels/chn_a/voice",
+                   QJsonDocument(voiceSession()).toJson(QJsonDocument::Compact));
+    http.routeJson("DELETE", "/api/v1/channels/chn_a/voice", "{}");
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy joined(&session, &huginn::session::SessionController::voiceJoined);
+    QSignalSpy left(&session, &huginn::session::SessionController::voiceLeft);
+    QSignalSpy roster(&session, &huginn::session::SessionController::voiceRosterChanged);
+    QSignalSpy speaking(&session, &huginn::session::SessionController::voiceSpeakingChanged);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    session.joinVoice(QStringLiteral("chn_a"), false, false);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!roster.isEmpty(), 5000);
+    auto current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    QCOMPARE(current.size(), 2);
+
+    gateway.send(fakegateway::dispatchMessage(
+        1, QStringLiteral("voice.state"),
+        voiceState(QStringLiteral("usr_b"), QStringLiteral("chn_a"),
+                   QStringLiteral("voice-session-0002"), true, false)));
+    QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 2, 5000);
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    const auto other = std::find_if(current.cbegin(), current.cend(), [](const auto& value) {
+        return value.userId == QStringLiteral("usr_b");
+    });
+    QVERIFY(other != current.cend());
+    QVERIFY(other->selfMute);
+
+    gateway.send(fakegateway::dispatchMessage(
+        2, QStringLiteral("voice.speaking"),
+        QJsonObject{{QStringLiteral("channel_id"), QStringLiteral("chn_a")},
+                    {QStringLiteral("user_id"), QStringLiteral("usr_b")},
+                    {QStringLiteral("speaking"), true}}));
+    QTRY_COMPARE_WITH_TIMEOUT(speaking.size(), 1, 5000);
+    QCOMPARE(speaking.at(0).at(0).toString(), QStringLiteral("usr_b"));
+    QCOMPARE(speaking.at(0).at(1).toBool(), true);
+
+    gateway.send(fakegateway::dispatchMessage(
+        3, QStringLiteral("voice.state"),
+        voiceState(QString::fromLatin1(fakegateway::kUserId), QStringLiteral("chn_a"),
+                   QStringLiteral("voice-session-0001"), false, false, true, true)));
+    QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 4, 5000);
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    const auto self = std::find_if(current.cbegin(), current.cend(), [](const auto& value) {
+        return value.userId == QString::fromLatin1(fakegateway::kUserId);
+    });
+    QVERIFY(self != current.cend());
+    QVERIFY(self->serverMute);
+    QVERIFY(self->serverDeaf);
+
+    gateway.send(
+        fakegateway::dispatchMessage(4, QStringLiteral("voice.state"),
+                                     voiceState(QStringLiteral("usr_b"), QString(), QString())));
+    QTRY_VERIFY_WITH_TIMEOUT(roster.size() >= 5, 5000);
+    current = qvariant_cast<huginn::model::VoiceRoster>(roster.constLast().at(0));
+    QCOMPARE(current.size(), 1);
+
+    gateway.send(fakegateway::dispatchMessage(
+        5, QStringLiteral("voice.state"),
+        voiceState(QString::fromLatin1(fakegateway::kUserId), QString(), QString())));
+    QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
+    session.stop();
+}
+
+void SessionTest::listenOnlyMembersDoNotPublish() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    http.routeJson("GET", "/api/v1/nest/rooms",
+                   R"({"items":[],"page":{"next":null,"prev":null,"has_more":false}})");
+    http.routeJson("GET", "/api/v1/nest/channels",
+                   R"({"items":[],"page":{"next":null,"prev":null,"has_more":false}})");
+    http.routeJson(
+        "GET", "/api/v1/nest/members",
+        R"({"items":[{"user":{"id":"usr_01ARZ3NDEKTSV4RRFFQ69G5FAV",)"
+        R"("display_name":"Ada","avatar_url":null,"created_at":"2026-12-10T12:00:00.000Z"},)"
+        R"("nickname":null,"joined_at":"2026-12-10T12:00:00.000Z","roles":["role_member"],)"
+        R"("timeout_until":null,"is_owner":false}],)"
+        R"("page":{"next":null,"prev":null,"has_more":false}})");
+    http.routeJson("GET", "/api/v1/nest/roles",
+                   R"({"items":[{"id":"role_member","name":"Member","color":"#336699",)"
+                   R"("permissions":"1","position":0,"hoist":false,"mentionable":false,)"
+                   R"("is_default":true}],"page":{"next":null,"prev":null,"has_more":false}})");
+    http.routeJson("POST", "/api/v1/channels/chn_a/voice",
+                   QJsonDocument(voiceSession()).toJson(QJsonDocument::Compact));
+    http.routeJson("DELETE", "/api/v1/channels/chn_a/voice", "{}");
+
+#if HUGINN_VOICE_ENABLED
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy joined(&session, &huginn::session::SessionController::voiceJoined);
+    bool communityReady = false;
+    QObject::connect(&session, &huginn::session::SessionController::communityChanged, &session,
+                     [&communityReady](const huginn::model::CommunityState& community) {
+                         if (!community.roles.isEmpty() && !community.members.isEmpty()) {
+                             communityReady = true;
+                         }
+                     });
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(communityReady, 5000);
+    session.joinVoice(QStringLiteral("chn_a"), false, false);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        std::any_of(gateway.voiceSignals.cbegin(), gateway.voiceSignals.cend(),
+                    [](const QJsonObject& signal) {
+                        const QString sdp = signal.value(QStringLiteral("sdp")).toString();
+                        return signal.value(QStringLiteral("type")).toString() ==
+                                   QStringLiteral("offer") &&
+                               sdp.contains(QStringLiteral("m=audio")) &&
+                               sdp.contains(QStringLiteral("a=recvonly")) &&
+                               !sdp.contains(QStringLiteral("a=sendrecv"));
+                    }),
+        10000);
+    session.leaveVoice();
+    session.stop();
+#else
+    QSKIP("listen-only publishing needs the voice engine");
+#endif
+}
+
+void SessionTest::fatalVoiceErrorLeaves() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    http.routeJson("POST", "/api/v1/channels/chn_a/voice",
+                   QJsonDocument(voiceSession()).toJson(QJsonDocument::Compact));
+    bool deleted = false;
+    http.route("DELETE", "/api/v1/channels/chn_a/voice",
+               [&deleted](const FakeHttpServer::Request&) {
+                   deleted = true;
+                   FakeHttpServer::Response response;
+                   response.status = 204;
+                   response.body = "{}";
+                   return response;
+               });
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy joined(&session, &huginn::session::SessionController::voiceJoined);
+    QSignalSpy left(&session, &huginn::session::SessionController::voiceLeft);
+    QSignalSpy errors(&session, &huginn::session::SessionController::errorOccurred);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    session.joinVoice(QStringLiteral("chn_a"), false, false);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+
+    QJsonObject signal;
+    signal[QStringLiteral("voice_session_id")] = QStringLiteral("voice-session-0001");
+    signal[QStringLiteral("type")] = QStringLiteral("error");
+    signal[QStringLiteral("code")] = QStringLiteral("session_expired");
+    signal[QStringLiteral("message")] = QStringLiteral("The voice session ended.");
+    signal[QStringLiteral("fatal")] = true;
+    QJsonObject envelope;
+    envelope[QStringLiteral("op")] = QStringLiteral("VOICE_SIGNAL");
+    envelope[QStringLiteral("d")] = signal;
+    gateway.send(envelope);
+
+    QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(deleted, 5000);
+    QVERIFY(!errors.isEmpty());
     session.stop();
 }
 

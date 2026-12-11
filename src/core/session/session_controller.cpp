@@ -29,6 +29,8 @@ namespace {
 
 constexpr int kOutboxBaseDelayMs = 1000;
 constexpr int kOutboxMaximumDelayMs = 60000;
+constexpr quint64 kSpeakPermission = 1ULL << 8;
+constexpr quint64 kAdministratorPermission = 1ULL << 11;
 
 QUrl endpoint(const QUrl& base, const QString& path) {
     QUrl url = base;
@@ -52,6 +54,9 @@ SessionController::SessionController(QString dataDir, QObject* parent)
     qRegisterMetaType<model::ChatMessage>("huginn::model::ChatMessage");
     qRegisterMetaType<QVector<model::ChatMessage>>("QVector<huginn::model::ChatMessage>");
     qRegisterMetaType<api::ApiVoiceSession>("huginn::api::ApiVoiceSession");
+    qRegisterMetaType<model::VoiceRoster>("huginn::model::VoiceRoster");
+    qRegisterMetaType<voice::VoiceDevice>("huginn::voice::VoiceDevice");
+    qRegisterMetaType<voice::TransmissionMode>("huginn::voice::TransmissionMode");
     outboxTimer_->setSingleShot(true);
     connect(outboxTimer_, &QTimer::timeout, this, &SessionController::flushOutbox);
 
@@ -64,6 +69,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
                 } else if (voiceSession_.has_value()) {
                     stopVoicePeer();
                     voiceSession_.reset();
+                    clearVoiceRoster();
                     emit voiceLeft();
                 }
             });
@@ -158,6 +164,10 @@ void SessionController::stop() {
         return;
     }
     started_ = false;
+    stopMicrophoneTest();
+    stopVoicePeer();
+    voiceSession_.reset();
+    clearVoiceRoster();
     gateway_.stop();
     outboxTimer_->stop();
     outboxBusy_ = false;
@@ -206,6 +216,16 @@ void SessionController::persistDispatch(qint64 sequence, const QString& event,
         return;
     } else if (event == QStringLiteral("channel.delete")) {
         applyChannelEvent(event, data.value(QStringLiteral("channel_id")).toString(), data);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("voice.state")) {
+        applyVoiceState(data);
+        database_.updateNestSequence(nestUrl_, sequence, &error);
+        gateway_.acknowledge(sequence);
+        return;
+    } else if (event == QStringLiteral("voice.speaking")) {
+        applyVoiceSpeaking(data);
+        database_.updateNestSequence(nestUrl_, sequence, &error);
         gateway_.acknowledge(sequence);
         return;
     } else if (event == QStringLiteral("message.delete")) {
@@ -340,53 +360,165 @@ void SessionController::joinVoice(const QString& channelId, bool selfMute, bool 
     if (channelId.isEmpty()) {
         return;
     }
+    if (!discovery_.feature(QStringLiteral("voice"))) {
+        emit errorOccurred(QStringLiteral("Voice is not available on this nest."));
+        return;
+    }
     if (voiceSession_.has_value() && voiceSession_->channelId == channelId) {
         return;
     }
     leaveVoice();
-    nestApi_.joinVoice(discovery_.apiBaseUrl, tokens_.accessToken, channelId, selfMute, selfDeaf,
-                       [this](api::ApiVoiceSession session, api::ApiError error) {
-                           if (error.isError()) {
-                               if (!voiceSession_.has_value()) {
-                                   emit errorOccurred(
-                                       error.message.isEmpty()
+    nestApi_.joinVoice(
+        discovery_.apiBaseUrl, tokens_.accessToken, channelId, selfMute, selfDeaf,
+        [this](api::ApiVoiceSession session, api::ApiError error) {
+            if (error.isError()) {
+                if (!voiceSession_.has_value()) {
+                    emit errorOccurred(error.message.isEmpty()
                                            ? QStringLiteral("Could not join the voice channel.")
                                            : error.message);
-                               }
-                               return;
-                           }
-                           voiceSession_ = std::move(session);
-                           emit voiceJoined(*voiceSession_);
-                           startVoicePeer();
-                       });
+                }
+                return;
+            }
+            if (!session.media.audioCodecs.contains(QStringLiteral("opus"))) {
+                nestApi_.leaveVoice(discovery_.apiBaseUrl, tokens_.accessToken, session.channelId,
+                                    [](api::ApiError) {});
+                emit errorOccurred(
+                    QStringLiteral("The nest did not offer a supported audio codec."));
+                return;
+            }
+            if (session.media.sampleRateHz != 48000 || session.media.frameDurationMs != 20) {
+                // libwebrtc's public factory API fixes the Opus
+                // frame duration at 20 ms. Do not publish a
+                // stream the nest did not ask for.
+                nestApi_.leaveVoice(discovery_.apiBaseUrl, tokens_.accessToken, session.channelId,
+                                    [](api::ApiError) {});
+                emit errorOccurred(
+                    QStringLiteral("The nest requested an unsupported Opus configuration."));
+                return;
+            }
+            voiceSession_ = std::move(session);
+            seedVoiceRoster(*voiceSession_);
+            emit voiceJoined(*voiceSession_);
+            startVoicePeer();
+        });
 }
 
 void SessionController::leaveVoice() {
-    if (voiceSession_.has_value()) {
-        const QString channelId = voiceSession_->channelId;
-        nestApi_.leaveVoice(discovery_.apiBaseUrl, tokens_.accessToken, channelId,
-                            [](api::ApiError) {});
-        stopVoicePeer();
-        voiceSession_.reset();
-        emit voiceLeft();
+    if (!voiceSession_.has_value()) {
+        return;
     }
+    const QString channelId = voiceSession_->channelId;
+    nestApi_.leaveVoice(discovery_.apiBaseUrl, tokens_.accessToken, channelId,
+                        [](api::ApiError) {});
+    stopVoicePeer();
+    voiceSession_.reset();
+    clearVoiceRoster();
+    emit voiceLeft();
+}
+
+void SessionController::setSelfMuted(bool muted) {
+    updateSelfVoiceState(muted, std::nullopt);
+}
+
+void SessionController::setSelfDeafened(bool deafened) {
+    updateSelfVoiceState(std::nullopt, deafened);
+}
+
+void SessionController::setTransmissionMode(voice::TransmissionMode mode) {
+    transmissionMode_ = mode;
+    if (voicePeer_) {
+        voicePeer_->setTransmissionMode(mode);
+    }
+}
+
+void SessionController::setPushToTalkActive(bool active) {
+    pushToTalkActive_ = active;
+    if (voicePeer_) {
+        voicePeer_->setPushToTalkActive(active);
+    }
+}
+
+QVector<voice::VoiceDevice> SessionController::inputDevices() {
+    auto* engine = voiceEngine();
+    return engine != nullptr ? engine->inputDevices() : QVector<voice::VoiceDevice>{};
+}
+
+QVector<voice::VoiceDevice> SessionController::outputDevices() {
+    auto* engine = voiceEngine();
+    return engine != nullptr ? engine->outputDevices() : QVector<voice::VoiceDevice>{};
+}
+
+bool SessionController::selectInputDevice(int index) {
+    auto* engine = voiceEngine();
+    return engine != nullptr && engine->selectInputDevice(index);
+}
+
+bool SessionController::selectOutputDevice(int index) {
+    auto* engine = voiceEngine();
+    return engine != nullptr && engine->selectOutputDevice(index);
+}
+
+void SessionController::startMicrophoneTest() {
+    if (voiceSession_.has_value()) {
+        emit errorOccurred(QStringLiteral("Leave voice before testing the microphone."));
+        return;
+    }
+    stopMicrophoneTest();
+    auto* engine = voiceEngine();
+    if (engine == nullptr || !engine->available()) {
+        emit errorOccurred(QStringLiteral("Voice is not available in this build."));
+        return;
+    }
+    auto test = engine->createMicrophoneTest(
+        [this](double level) {
+            QMetaObject::invokeMethod(
+                this, [this, level] { emit microphoneLevel(level); }, Qt::QueuedConnection);
+        },
+        [this](const QString& message) {
+            QMetaObject::invokeMethod(
+                this, [this, message] { emit errorOccurred(message); }, Qt::QueuedConnection);
+        });
+    if (!test) {
+        emit errorOccurred(QStringLiteral("The microphone test could not be created."));
+        return;
+    }
+    microphoneTest_ = std::move(test);
+    if (!microphoneTest_->start()) {
+        microphoneTest_.reset();
+    }
+}
+
+void SessionController::stopMicrophoneTest() {
+    if (microphoneTest_) {
+        microphoneTest_->stop();
+        microphoneTest_.reset();
+    }
+}
+
+voice::VoiceEngine* SessionController::voiceEngine() {
+    if (!voiceEngine_) {
+        voiceEngine_ = voice::create_voice_engine();
+    }
+    return voiceEngine_.get();
 }
 
 void SessionController::startVoicePeer() {
     if (!voiceSession_.has_value() || voicePeer_ != nullptr) {
         return;
     }
-    if (!voiceEngine_) {
-        voiceEngine_ = voice::create_voice_engine();
-    }
-    if (!voiceEngine_ || !voiceEngine_->available()) {
+    auto* engine = voiceEngine();
+    if (engine == nullptr || !engine->available()) {
         emit errorOccurred(QStringLiteral("Voice is not available in this build."));
         return;
     }
     voice::VoicePeerConfig config;
     config.polite = voiceSession_->polite;
+    config.canSpeak = canSpeak();
     config.selfMute = voiceSession_->selfMute;
     config.selfDeaf = voiceSession_->selfDeaf;
+    config.serverMute = voiceSession_->serverMute;
+    config.serverDeaf = voiceSession_->serverDeaf;
+    config.transmissionMode = transmissionMode_;
     for (const auto& server : voiceSession_->iceServers) {
         config.iceUrls.append(server.urls);
         if (config.iceUsername.isEmpty() && !server.username.isEmpty()) {
@@ -394,7 +526,11 @@ void SessionController::startVoicePeer() {
             config.iceCredential = server.credential;
         }
     }
-    config.maxBitrateBps = 64000;
+    config.maxBitrateBps = voiceSession_->media.maxBitrateBps;
+    config.dtx = voiceSession_->media.dtx;
+    config.fec = voiceSession_->media.fec;
+    config.frameDurationMs = voiceSession_->media.frameDurationMs;
+
     voice::VoicePeerCallbacks callbacks;
     callbacks.localDescription = [this](const QString& type, const QString& negotiationId,
                                         const QString& sdp) {
@@ -413,7 +549,7 @@ void SessionController::startVoicePeer() {
             },
             Qt::QueuedConnection);
     };
-    callbacks.localCandidate = [this](const QString& negotiationId, const QJsonObject& candidate) {
+    callbacks.localCandidate = [this](const QString& negotiationId, const QJsonValue& candidate) {
         QMetaObject::invokeMethod(
             this,
             [this, negotiationId, candidate] {
@@ -440,11 +576,12 @@ void SessionController::startVoicePeer() {
             },
             Qt::QueuedConnection);
     };
-    voicePeer_ = voiceEngine_->createPeer(config, std::move(callbacks));
+    voicePeer_ = engine->createPeer(config, std::move(callbacks));
     if (!voicePeer_) {
         emit errorOccurred(QStringLiteral("The media peer could not be created."));
         return;
     }
+    applyVoiceGates();
     voicePeer_->start();
 }
 
@@ -455,20 +592,21 @@ void SessionController::stopVoicePeer() {
     }
 }
 
-void SessionController::handleVoiceSignal(const QJsonObject& data) {
-    if (!voicePeer_) {
+void SessionController::applyVoiceGates() {
+    if (!voicePeer_ || !voiceSession_.has_value()) {
         return;
     }
+    voicePeer_->setMuted(voiceSession_->selfMute);
+    voicePeer_->setDeafened(voiceSession_->selfDeaf);
+    voicePeer_->setServerMuted(voiceSession_->serverMute);
+    voicePeer_->setServerDeafened(voiceSession_->serverDeaf);
+    voicePeer_->setTransmissionMode(transmissionMode_);
+    voicePeer_->setPushToTalkActive(pushToTalkActive_);
+}
+
+void SessionController::handleVoiceSignal(const QJsonObject& data) {
     const QString type = data.value(QStringLiteral("type")).toString();
-    const QString negotiationId = data.value(QStringLiteral("negotiation_id")).toString();
-    const QString sdp = data.value(QStringLiteral("sdp")).toString();
-    if (type == QStringLiteral("offer")) {
-        voicePeer_->setRemoteOffer(negotiationId, sdp);
-    } else if (type == QStringLiteral("answer")) {
-        voicePeer_->setRemoteAnswer(sdp);
-    } else if (type == QStringLiteral("ice")) {
-        voicePeer_->addRemoteCandidate(data.value(QStringLiteral("candidate")).toObject());
-    } else if (type == QStringLiteral("error")) {
+    if (type == QStringLiteral("error")) {
         const bool fatal = data.value(QStringLiteral("fatal")).toBool();
         const QString message = data.value(QStringLiteral("message")).toString();
         if (!message.isEmpty()) {
@@ -477,11 +615,222 @@ void SessionController::handleVoiceSignal(const QJsonObject& data) {
         if (fatal) {
             leaveVoice();
         }
+        return;
     }
+    if (!voicePeer_) {
+        return;
+    }
+    const QString negotiationId = data.value(QStringLiteral("negotiation_id")).toString();
+    const QString sdp = data.value(QStringLiteral("sdp")).toString();
+    if (type == QStringLiteral("offer")) {
+        voicePeer_->setRemoteOffer(negotiationId, sdp);
+    } else if (type == QStringLiteral("answer")) {
+        voicePeer_->setRemoteAnswer(negotiationId, sdp);
+    } else if (type == QStringLiteral("ice")) {
+        const QJsonValue candidate = data.value(QStringLiteral("candidate"));
+        voicePeer_->addRemoteCandidate(negotiationId,
+                                       candidate.isObject() ? candidate.toObject() : QJsonObject{});
+    }
+}
+
+void SessionController::applyVoiceState(const QJsonObject& data) {
+    const QString userId = data.value(QStringLiteral("user_id")).toString();
+    const QString channelId = data.value(QStringLiteral("channel_id")).toString();
+    if (userId.isEmpty()) {
+        return;
+    }
+    const bool isSelf = userId == tokens_.userId;
+    if (isSelf && voiceSession_.has_value()) {
+        const QString sessionId = data.value(QStringLiteral("voice_session_id")).toString();
+        if (channelId.isEmpty() ||
+            (!sessionId.isEmpty() && sessionId != voiceSession_->sessionId)) {
+            stopVoicePeer();
+            voiceSession_.reset();
+            clearVoiceRoster();
+            emit voiceLeft();
+            return;
+        }
+        const bool selfChanged =
+            voiceSession_->selfMute != data.value(QStringLiteral("self_mute")).toBool() ||
+            voiceSession_->selfDeaf != data.value(QStringLiteral("self_deaf")).toBool();
+        voiceSession_->selfMute = data.value(QStringLiteral("self_mute")).toBool();
+        voiceSession_->selfDeaf = data.value(QStringLiteral("self_deaf")).toBool();
+        voiceSession_->serverMute = data.value(QStringLiteral("server_mute")).toBool();
+        voiceSession_->serverDeaf = data.value(QStringLiteral("server_deaf")).toBool();
+        applyVoiceGates();
+        if (selfChanged) {
+            emit selfVoiceStateChanged(voiceSession_->selfMute, voiceSession_->selfDeaf);
+        }
+    }
+
+    if (channelId.isEmpty() || !voiceSession_.has_value() ||
+        channelId != voiceSession_->channelId) {
+        voiceRoster_.erase(std::remove_if(voiceRoster_.begin(), voiceRoster_.end(),
+                                          [&userId](const model::VoiceParticipant& participant) {
+                                              return participant.userId == userId;
+                                          }),
+                           voiceRoster_.end());
+        publishVoiceRoster();
+        return;
+    }
+
+    auto existing = std::find_if(voiceRoster_.begin(), voiceRoster_.end(),
+                                 [&userId](const model::VoiceParticipant& participant) {
+                                     return participant.userId == userId;
+                                 });
+    model::VoiceParticipant participant;
+    if (existing != voiceRoster_.end()) {
+        participant = *existing;
+    }
+    participant.channelId = channelId;
+    participant.userId = userId;
+    participant.sessionId = data.value(QStringLiteral("voice_session_id")).toString();
+    participant.selfMute = data.value(QStringLiteral("self_mute")).toBool();
+    participant.selfDeaf = data.value(QStringLiteral("self_deaf")).toBool();
+    participant.serverMute = data.value(QStringLiteral("server_mute")).toBool();
+    participant.serverDeaf = data.value(QStringLiteral("server_deaf")).toBool();
+    participant.selfVideo = data.value(QStringLiteral("self_video")).toBool();
+    participant.selfStream = data.value(QStringLiteral("self_stream")).toBool();
+    if (existing == voiceRoster_.end()) {
+        voiceRoster_.append(std::move(participant));
+    } else {
+        *existing = std::move(participant);
+    }
+    publishVoiceRoster();
+}
+
+void SessionController::applyVoiceSpeaking(const QJsonObject& data) {
+    if (!voiceSession_.has_value()) {
+        return;
+    }
+    if (data.value(QStringLiteral("channel_id")).toString() != voiceSession_->channelId) {
+        return;
+    }
+    const QString userId = data.value(QStringLiteral("user_id")).toString();
+    const bool speaking = data.value(QStringLiteral("speaking")).toBool();
+    if (userId.isEmpty()) {
+        return;
+    }
+    for (auto& participant : voiceRoster_) {
+        if (participant.userId == userId) {
+            participant.speaking = speaking;
+            break;
+        }
+    }
+    emit voiceSpeakingChanged(userId, speaking);
+    publishVoiceRoster();
+}
+
+void SessionController::updateSelfVoiceState(std::optional<bool> mute, std::optional<bool> deafen) {
+    if (!voiceSession_.has_value()) {
+        return;
+    }
+    const bool newMute = mute.value_or(voiceSession_->selfMute);
+    const bool newDeaf = deafen.value_or(voiceSession_->selfDeaf);
+    if (newMute == voiceSession_->selfMute && newDeaf == voiceSession_->selfDeaf) {
+        return;
+    }
+    voiceSession_->selfMute = newMute;
+    voiceSession_->selfDeaf = newDeaf;
+    applyVoiceGates();
+    emit selfVoiceStateChanged(newMute, newDeaf);
+    for (auto& participant : voiceRoster_) {
+        if (participant.userId == tokens_.userId) {
+            participant.selfMute = newMute;
+            participant.selfDeaf = newDeaf;
+        }
+    }
+    publishVoiceRoster();
+
+    nestApi_.updateVoice(
+        discovery_.apiBaseUrl, tokens_.accessToken, voiceSession_->channelId, mute, deafen,
+        [this](api::ApiVoiceSession session, api::ApiError error) {
+            if (error.isError()) {
+                emit errorOccurred(error.message.isEmpty()
+                                       ? QStringLiteral("The voice state could not be updated.")
+                                       : error.message);
+                return;
+            }
+            if (!voiceSession_.has_value() || session.sessionId != voiceSession_->sessionId) {
+                return;
+            }
+            const bool changed = voiceSession_->selfMute != session.selfMute ||
+                                 voiceSession_->selfDeaf != session.selfDeaf;
+            voiceSession_->selfMute = session.selfMute;
+            voiceSession_->selfDeaf = session.selfDeaf;
+            voiceSession_->serverMute = session.serverMute;
+            voiceSession_->serverDeaf = session.serverDeaf;
+            applyVoiceGates();
+            if (changed) {
+                emit selfVoiceStateChanged(voiceSession_->selfMute, voiceSession_->selfDeaf);
+            }
+        });
+}
+
+void SessionController::seedVoiceRoster(const api::ApiVoiceSession& session) {
+    voiceRoster_.clear();
+    for (const auto& item : session.participants) {
+        model::VoiceParticipant participant;
+        participant.channelId = item.channelId;
+        participant.userId = item.userId;
+        participant.sessionId = item.sessionId;
+        participant.selfMute = item.selfMute;
+        participant.selfDeaf = item.selfDeaf;
+        participant.serverMute = item.serverMute;
+        participant.serverDeaf = item.serverDeaf;
+        participant.selfVideo = item.selfVideo;
+        participant.selfStream = item.selfStream;
+        voiceRoster_.append(std::move(participant));
+    }
+    publishVoiceRoster();
+}
+
+void SessionController::clearVoiceRoster() {
+    if (voiceRoster_.isEmpty()) {
+        return;
+    }
+    voiceRoster_.clear();
+    publishVoiceRoster();
+}
+
+void SessionController::publishVoiceRoster() {
+    emit voiceRosterChanged(voiceRoster_);
+}
+
+bool SessionController::canSpeak() const {
+    if (!voiceSession_.has_value() || tokens_.userId.isEmpty()) {
+        return true;
+    }
+    const auto member = std::find_if(community_.members.cbegin(), community_.members.cend(),
+                                     [this](const model::CommunityMember& candidate) {
+                                         return candidate.userId == tokens_.userId;
+                                     });
+    if (member == community_.members.cend()) {
+        // The community snapshot may not have arrived yet; the server remains
+        // authoritative and rejects an unauthorized track.
+        return true;
+    }
+    if (member->owner) {
+        return true;
+    }
+    quint64 permissions = 0;
+    for (const auto& role : community_.roles) {
+        if (role.isDefault || member->roleIds.contains(role.id)) {
+            permissions |= role.permissions;
+        }
+    }
+    if ((permissions & kAdministratorPermission) != 0) {
+        return true;
+    }
+    return (permissions & kSpeakPermission) != 0;
 }
 
 void SessionController::sendVoiceSignal(const QJsonObject& data) {
     if (!voiceSession_.has_value()) {
+        return;
+    }
+    const QString type = data.value(QStringLiteral("type")).toString();
+    if (type.isEmpty() || type == QStringLiteral("error")) {
         return;
     }
     QJsonObject signal = data;

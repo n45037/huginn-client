@@ -915,9 +915,11 @@ signal for a dead media path.
 **Codec policy.** Opus is mandatory: 48 kHz, mono or stereo, 10/20/40/60 ms
 frames, negotiated bitrate ceiling, in-band FEC, optional DTX. The SFU forwards
 RTP without transcoding. The client owns jitter buffering, packet-loss
-concealment, AEC, noise suppression, and gain control. The reference client uses
-a small PCM buffer after Opus decode and per-user mixing; it does not yet run a
-full AEC/NS/AGC chain, so those processing stages are a later polish item. A
+concealment, AEC, noise suppression, and gain control. The C++ reference client
+uses libwebrtc's Opus encoder/decoder, jitter buffer, audio device module, and
+AEC/NS/AGC chain. It writes the policy's DTX, FEC, and maximum average bitrate
+into the offer; the public factory API does not expose a frame duration other
+than 20 ms, so a nest that requires another duration is left with an error. A
 member without `SPEAK` joins listen-only and must not publish an audio track.
 
 **Video.** Video uses the same session, PeerConnection, ICE servers, and
@@ -975,18 +977,14 @@ nest restart, or move, close the PeerConnection and end the local session. A
 listen-only member stays in the roster. Removed participant rows come from
 `voice.state`, not from RTP silence.
 
-**Reference implementation.** `huginn-api` owns all voice/ICE/media types and
-REST routes. `huginn-gateway` carries `VOICE_SIGNAL` and emits it without touching
-the sequence gate. `huginn-ui::voice` owns the roster, self flags, speaking
-expiry, and per-user volume, and `views::shell` renders the voice panel.
-`huginn-audio` owns cpal device streams, Opus, capture framing, and the playback
-mixer. `huginn-media` owns camera and screen enumeration/capture, RGBA/I420
-conversion, and VP8 encode/decode. `huginn-rtc` owns the webrtc 0.21
-PeerConnection, the local Opus and VP8 tracks, remote track decode, video
-depacketization and PLI requests, and polite-offer rollback.
-`crates/app/src/voice.rs` owns the REST lifecycle, capture lifecycle, media
-bridge, and gateway signal routing; `huginn-ui::video` owns the video-stage
-model and source picker.
+**Reference implementation.** This repository is the C++/Qt reference client.
+`src/core/api` owns the voice REST types and routes, including the media policy
+and roster parse. `src/core/gateway` carries `VOICE_SIGNAL` without touching the
+sequence gate. `src/core/voice` owns the libwebrtc peer, the ADM on its worker
+thread, the polite rollback, the Opus policy, and the device and microphone-test
+interfaces. `src/core/session` owns the REST lifecycle, self mute/deafen,
+transmission mode, the `voice.state`/`voice.speaking` roster, and the bridge to
+the gateway. The archived Rust/GPUI client is not a normative reference.
 
 ## 13. Permissions and UI gating
 

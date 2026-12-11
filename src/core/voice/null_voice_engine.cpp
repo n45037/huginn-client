@@ -23,8 +23,17 @@ class NullVoiceEngine final : public VoiceEngine {
 public:
     [[nodiscard]] bool available() const override { return false; }
     [[nodiscard]] QString backendName() const override { return QStringLiteral("null"); }
+    [[nodiscard]] QVector<VoiceDevice> inputDevices() override { return {}; }
+    [[nodiscard]] QVector<VoiceDevice> outputDevices() override { return {}; }
+    bool selectInputDevice(int) override { return false; }
+    bool selectOutputDevice(int) override { return false; }
     [[nodiscard]] std::unique_ptr<VoicePeer> createPeer(const VoicePeerConfig&,
                                                         VoicePeerCallbacks) override {
+        return nullptr;
+    }
+    [[nodiscard]] std::unique_ptr<MicrophoneTest>
+    createMicrophoneTest(std::function<void(double)>,
+                         std::function<void(const QString&)>) override {
         return nullptr;
     }
 };

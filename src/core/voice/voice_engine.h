@@ -17,8 +17,11 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QJsonValue>
+#include <QMetaType>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 #include <functional>
 
@@ -26,10 +29,26 @@
 
 namespace huginn::voice {
 
+enum class TransmissionMode {
+    Continuous,
+    VoiceActivity,
+    PushToTalk,
+};
+
+struct VoiceDevice {
+    int index = -1;
+    QString name;
+    QString guid;
+};
+
 struct VoicePeerConfig {
     bool polite = true;
+    bool canSpeak = true;
     bool selfMute = false;
     bool selfDeaf = false;
+    bool serverMute = false;
+    bool serverDeaf = false;
+    TransmissionMode transmissionMode = TransmissionMode::Continuous;
     QStringList iceUrls;
     QString iceUsername;
     QString iceCredential;
@@ -42,7 +61,8 @@ struct VoicePeerConfig {
 struct VoicePeerCallbacks {
     std::function<void(const QString& type, const QString& negotiationId, const QString& sdp)>
         localDescription;
-    std::function<void(const QString& negotiationId, const QJsonObject& candidate)> localCandidate;
+    std::function<void(const QString& negotiationId, const QJsonValue& candidate)> localCandidate;
+    std::function<void()> connected;
     std::function<void(bool fatal, const QString& message)> error;
 };
 
@@ -54,11 +74,24 @@ public:
     virtual ~VoicePeer() = default;
     virtual void start() = 0;
     virtual void setRemoteOffer(const QString& negotiationId, const QString& sdp) = 0;
-    virtual void setRemoteAnswer(const QString& sdp) = 0;
-    virtual void addRemoteCandidate(const QJsonObject& candidate) = 0;
+    virtual void setRemoteAnswer(const QString& negotiationId, const QString& sdp) = 0;
+    virtual void addRemoteCandidate(const QString& negotiationId, const QJsonObject& candidate) = 0;
     virtual void setMuted(bool muted) = 0;
     virtual void setDeafened(bool deafened) = 0;
+    virtual void setServerMuted(bool muted) = 0;
+    virtual void setServerDeafened(bool deafened) = 0;
+    virtual void setTransmissionMode(TransmissionMode mode) = 0;
+    virtual void setPushToTalkActive(bool active) = 0;
+    virtual void setMicrophoneLevelCallback(std::function<void(double)> callback) = 0;
     virtual void close() = 0;
+};
+
+/// A short, local microphone check that does not join a voice session.
+class MicrophoneTest {
+public:
+    virtual ~MicrophoneTest() = default;
+    virtual bool start() = 0;
+    virtual void stop() = 0;
 };
 
 /// The media engine boundary. C02 chooses the implementation; C10 implements
@@ -69,8 +102,15 @@ public:
 
     [[nodiscard]] virtual bool available() const = 0;
     [[nodiscard]] virtual QString backendName() const = 0;
+    [[nodiscard]] virtual QVector<VoiceDevice> inputDevices() = 0;
+    [[nodiscard]] virtual QVector<VoiceDevice> outputDevices() = 0;
+    virtual bool selectInputDevice(int index) = 0;
+    virtual bool selectOutputDevice(int index) = 0;
     [[nodiscard]] virtual std::unique_ptr<VoicePeer> createPeer(const VoicePeerConfig& config,
                                                                 VoicePeerCallbacks callbacks) = 0;
+    [[nodiscard]] virtual std::unique_ptr<MicrophoneTest>
+    createMicrophoneTest(std::function<void(double)> level,
+                         std::function<void(const QString&)> error) = 0;
 };
 
 /// Returns the engine selected at build time. Without the `voice` feature this
@@ -78,3 +118,6 @@ public:
 [[nodiscard]] std::unique_ptr<VoiceEngine> create_voice_engine();
 
 } // namespace huginn::voice
+
+Q_DECLARE_METATYPE(huginn::voice::VoiceDevice)
+Q_DECLARE_METATYPE(huginn::voice::TransmissionMode)

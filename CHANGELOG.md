@@ -45,6 +45,12 @@ No release has been tagged from this tree yet. The release process is in
   time, installed size, and test results for the voice build.
 - ADR 0002 (libwebrtc through vcpkg) and the `ports/pffft` overlay for the
   deactivated upstream download.
+- C10 voice engine: REST join/leave/update, session-tagged `VOICE_SIGNAL`,
+  the polite libwebrtc media peer with DTX/FEC/bitrate policy, STUN/TURN,
+  loopback negotiation and glare rollback, self mute/deafen, voice-activity and
+  push-to-talk gating, server mute/deafen reflection, listen-only joins, device
+  enumeration/selection, a microphone test path, and the `voice.state` /
+  `voice.speaking` roster. A member without SPEAK publishes no audio track.
 
 ### Changed
 

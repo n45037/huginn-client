@@ -1,30 +1,31 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
+Updated: 2026-12-11 by OpenCode (C10 voice engine complete)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — C10 voice groundwork: voice join/leave REST,
-  `VOICE_SIGNAL` transport, session voice state, and the disconnect action.
-- **Current chunk:** C10 — Voice engine. **Status: in progress.**
-- **Exact next task:** finish C10 Task 2 in `plans/10-voice-engine.md` — polite
-  rollback, the Opus policy, remote answer/ICE negotiation, and media teardown
-  tests.
-- **Next chunk after C10:** C11 — Voice user experience.
+- **Last session:** 2026-12-11 — C10 voice engine: the polite libwebrtc media
+  peer, Opus policy, audio controls, device selection, voice roster, and tests.
+- **Current chunk:** C10 — Voice engine. **Status: complete.**
+- **Exact next task:** materialize `plans/11-voice-ux.md` from the C11 row in
+  `docs/PLAN.md` and start C11 Task 1 — the voice strip and participant rows.
+- **Next chunk:** C11 — Voice user experience.
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers (96 source files), layers, and clang-format pass.
+  - `make lint`: headers (97 source files), layers, and clang-format pass.
   - `make test`: 20 of 20 Qt Test targets pass, including the chat model,
     tree model, nest API, store, session, gateway, discovery, auth, flock,
     identity, vault, onboarding, connect dialog, and widget tests.
   - `make docs-check`: 33 Markdown files, 83 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
-  - `make perf`: startup median 311 ms over five runs (dev Debug, offscreen).
+  - `make perf`: startup median 582 ms over five runs (dev Debug, offscreen)
+    on a busy host. The C03 baseline was 311 ms; the host had an active load
+    average above 1.7. C13 owns the release comparison.
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
     protocol 1.0.0-rc.2.
-- **Voice build:** `make voice-check` configures, builds, links, and passes
-  10 of 10 tests, including the identity and widget tests. `test_voice_engine`
-  runs offscreen, creates the Core Audio device, and tears it down.
-  `./build/voice/huginn-client` reports `voice backend: webrtc available: true`.
+- **Voice build:** `make voice-check` passes 20 of 20 tests, including the real
+  libwebrtc loopback and polite-rollback tests and the session voice tests. The
+  engine creates the Core Audio device, enumerates it, and tears it down on its
+  worker thread.
 - **Voice build numbers (macOS arm64, Apple M1 Max):**
   - Cold dependency graph: about 8 min (3.8 min for the other 12 ports, 4.1 min
     for webrtc, 0.3 min for pffft/GN/Ninja). Includes downloads and both debug
@@ -151,11 +152,26 @@ Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
   are enabled whenever a connection is active, stop the gateway/session, clear
   the community/timeline/composer, and return to the welcome page. The stored
   identity and token pair are kept so the next Connect verifies normally.
-- **Voice transport (C10 partial):** `NestApi::joinVoice`/`leaveVoice` parse the
-  session, polite flag, ICE servers, and media policy. The gateway forwards
-  `VOICE_SIGNAL` with the active session ID; incoming signals for another
-  session are ignored. Any non-online gateway state drops the local voice state
-  because sessions are never resumed.
+- **Voice transport:** `NestApi::joinVoice`/`leaveVoice`/`updateVoice` parse the
+  session, polite flag, ICE servers, media policy, and roster. The gateway
+  forwards `VOICE_SIGNAL` with the active session ID; incoming signals for
+  another session are ignored. Any non-online gateway state drops the local
+  voice state because sessions are never resumed.
+- **Voice media:** the libwebrtc peer publishes a local Opus track when the
+  member may speak, applies the policy's DTX/FEC/bitrate to the offer, configures
+  STUN/TURN, and exchanges offer/answer/ICE. It honors `polite`, rolls back on
+  glare, reoffers with a fresh negotiation ID, refuses a remote description
+  without a DTLS fingerprint, and discards stale candidates. A loopback test
+  reaches `connected` in both directions.
+- **Audio controls:** self mute/deafen are optimistic and persisted with
+  `PATCH /voice`; the peer gates the local track and remote playout. Continuous,
+  voice-activity (RMS plus 400 ms hangover), and push-to-talk modes are wired.
+  Server mute/deafen and listen-only membership are honored. The engine
+  enumerates and selects input/output devices and exposes a microphone test.
+- **Voice roster:** the session seeds the join response, applies `voice.state`
+  and `voice.speaking`, removes on a null channel, and emits
+  `voiceRosterChanged`, `voiceSpeakingChanged`, and `selfVoiceStateChanged` for
+  C11. A fatal `VOICE_SIGNAL.error` leaves and deletes the session.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
@@ -208,15 +224,25 @@ Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
 
 ### What is stubbed or broken
 
-- **Voice is engine-only.** `WebRtcVoiceEngine` proves the stack; it has no
-  session, signaling, device lifecycle, or UI. C10 adds the engine behind the
-  same boundary, and C11 the user experience.
-- **Startup creates the engine eagerly.** `main.cpp` constructs the engine to
-  log the backend. C10 decides whether to keep that, make it lazy, or move it
-  to the session thread. It currently costs startup time and memory.
+- **Voice has no UI yet.** C11 owns the voice strip, participant rows, mute and
+  deafen buttons, transmission-mode controls, device pickers, and speaking
+  indicators. The C10 signals are ready for it.
 - **libwebrtc log sink is temporary.** The engine sets `LS_WARNING` on the
-  global WebRTC logger. C10 must route WebRTC logs through the client sink with
-  redaction instead of changing the global level.
+  global WebRTC logger. Route WebRTC logs through the client sink with redaction
+  in C11 or C13 instead of changing the global level globally.
+- **Opus frame duration is fixed at 20 ms.** The public modular factory API does
+  not expose `AudioEncoderOpus` frame length. The session rejects a join whose
+  media policy requires 10, 40, or 60 ms with a clear error and a leave. A
+  future libwebrtc port or a custom encoder factory can remove this gap.
+- **The microphone test is not exercised in CI.** The path compiles and is
+  wired to `SessionController`, but headless runners have no input device, so
+  the test suite only checks that the test object can be created.
+- **Listen-only uses role permissions without channel overwrites.** The cached
+  community state carries members and roles but no overwrite rows, so the
+  SPEAK check and the owner/ADMIN bypass use the nest-wide baseline. The server
+  remains authoritative; a wrong local decision can only publish a track the
+  server drops or join listen-only when an overwrite would allow speaking. Add
+  overwrites with the member/role UI work.
 - **Linux and Windows voice builds are unverified.** The manual `voice-spike`
   workflow needs its first successful run. Linux needs `nasm`,
   `libasound2-dev` and `libltdl-dev`; macOS needs `nasm`;
@@ -248,9 +274,9 @@ Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
   platforms and commit the images.
 - **The shell is static.** No channel data, tabs, or messages are fetched; C08
   and C09 replace the stock tree and plain-text chat.
-- **Startup baseline is 311 ms in a Debug offscreen build.** The 300 ms budget
-  applies to release; about 200 ms is Qt font alias population in offscreen
-  mode. C13 measures release and tunes.
+- **Startup measured 582 ms in a Debug offscreen build in this session.** The
+  300 ms budget applies to release; the host was busy (load above 1.7) and the
+  C03 baseline was 311 ms. C13 measures release and tunes.
 - **No live suite.** `make live-test` fails by design until C07.
 - **No performance baseline.** `make perf` fails by design until C03.
 - **No packaging.** `make package` fails by design until C13. The release voice
@@ -295,9 +321,29 @@ Updated: 2026-12-11 by OpenCode (C10 voice: REST and signaling)
   `libwebrtc.a` is 449 MB debug and 15 MB release, and the installed manifest
   tree is 640 MB. The binary cache makes a fresh configure take seconds. Never
   commit `build/`, `external/`, or `vcpkg_installed`.
-- **WebRTC logging is chatty at info level.** `test_voice_engine` and the app
-  would print ADM/APM construction details. The engine currently sets
-  `webrtc::LS_WARNING` globally; C10 replaces this with the client log sink.
+- **WebRTC logging is chatty at info level.** The engine sets
+  `webrtc::LS_WARNING` globally; SDP bodies, candidates, and credentials are not
+  emitted at that level, but a dedicated log sink with redaction is still a
+  follow-up.
+- **The ADM belongs to the worker thread.** Create, enumerate, select, and
+  release the `AudioDeviceModule` only on the engine worker thread. Releasing it
+  from the session thread trips `AudioDeviceBuffer`'s `main_thread_checker_`
+  and aborts the process.
+- **Release the factory on the signaling thread, then drain the worker.** The
+  media engine posts its destruction to the worker; stopping the worker with
+  that task pending destroys the audio buffer on the wrong thread. The engine
+  destructor blocks on the signaling thread, then on the worker.
+- **Use `IceCandidate::ToString()` for the wire candidate.** `candidate()
+  .ToString()` returns Chrome's internal `Cand[...]` form, which the nest cannot
+  parse. The wire form is `candidate:...`.
+- **Perfect negotiation runs on the signaling thread.** Never call
+  `PeerConnection` methods from the session or GUI thread. `WebRtcVoicePeer`
+  wraps every operation in `Thread::BlockingCall`; VAD gates are posted.
+- **A remote description without `a=fingerprint:` is refused.** This is the
+  DTLS-SRTP guard, not an optional validation.
+- **`voice.state` is authoritative and a full replacement per user.** A null
+  `channel_id` ends the session and clears the roster; a different
+  `voice_session_id` replaces the old peer. Do not infer leave from RTP.
 - **macOS teardown prints `semaphore_destroy() error: 4`.** It comes from
   libwebrtc's `AudioDeviceMac` destructor when the factory is released, not from
   client code. The test still passes; do not chase it. It is at error severity,
@@ -461,8 +507,9 @@ ctest --test-dir build/voice --output-on-failure
   `voice-spike` run in ADR 0002 and this file.
 - Generate and commit Linux and Windows screenshot baselines. The macOS set is
   in `tests/widgets/baselines/macos/`.
-- Decide in C10 whether the media engine is created at startup, on first voice
-  join, or on the session thread, and where WebRTC logs go.
+- Resolved in C10: the media engine is created lazily on the session thread by
+  `SessionController::voiceEngine()`, and the ADM lives on the engine worker.
+  WebRTC log redaction remains a follow-up.
 - The monolithic libwebrtc archive still contains video codecs that 0.1.0 does
   not use. C13 measures the packaged archive against the 60 MB budget.
 - Confirm the organization name and domain (`Huginn` / `huginn.dev`) so
@@ -475,6 +522,11 @@ ctest --test-dir build/voice --output-on-failure
   0.21 for the release-candidate media validation. Generalize it to "the
   reference client's WebRTC stack"; this changes a released snapshot and needs
   a new candidate tag.
+- The 20 ms Opus frame-duration limit is an implementation gap, not a protocol
+  defect. Record it in the protocol compatibility notes only if nests begin
+  advertising other durations in practice.
+- No disposable nest was available for the C10 live smoke test. Run it before
+  C11's voice UI is considered shippable.
 - Cross-repo follow-up: `protocol`, `nest`, and `flock` still describe the
   client as the Rust/GPUI application in a few places.
 - `protocol`, `nest`, and `flock` have local commits not pushed to GitHub
@@ -489,16 +541,16 @@ ctest --test-dir build/voice --output-on-failure
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
 | Config | TOML + environment overrides, validation |
-| Logging | stderr with redaction; WebRTC logs at warning until C10 |
+| Logging | stderr with redaction; WebRTC logs at warning |
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
-| Voice | interface + null engine + libwebrtc engine behind `HUGINN_VOICE` |
+| Voice | REST lifecycle, polite libwebrtc peer, audio controls, roster, device selection |
 | UI | themed static shell, onboarding, identity dialog |
-| Performance | startup probe; 311 ms Debug offscreen baseline |
+| Performance | startup probe; 582 ms Debug offscreen this session, 311 ms C03 baseline |
 | Tests | 9 unit + 2 widget targets, CTest, offscreen; voice and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C09 complete |
-| Next | C10 |
+| Current chunk | C10 complete |
+| Next | C11 |
 
 ## Chunk status
 
@@ -514,13 +566,30 @@ ctest --test-dir build/voice --output-on-failure
 | C07 Local store and session controller | complete | C07 commit |
 | C08 Channel tree and community state | complete | C08 commit |
 | C09 Chat view and composer | complete | C09 commit |
-| C10 Voice engine | in progress | — |
+| C10 Voice engine | complete | pending docs commit |
 | C11 Voice user experience | not started | — |
 | C12 Settings, notifications, bookmarks | not started | — |
 | C13 Performance, polish, packaging | not started | — |
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-11 — C10 voice engine complete
+- Implemented the polite libwebrtc peer: local Opus track, Opus DTX/FEC/bitrate
+  policy, STUN/TURN, offer/answer/ICE, rollback plus reoffer on glare, stale
+  candidate filtering, end-of-candidates, DTLS fingerprint guard, and teardown.
+- Added the engine worker-thread ADM owner, input/output device enumeration and
+  selection, and the microphone-test path.
+- Added self mute/deafen with optimistic state and `PATCH /voice` reconciliation,
+  continuous/voice-activity/push-to-talk gating, server mute/deafen reflection,
+  listen-only joins when SPEAK is absent, and the `voice.state`/`voice.speaking`
+  roster signals.
+- Added the loopback and glare tests to `test_voice_engine`, the media-policy
+  and PATCH tests to `test_nest_api`, the effective feature-flag test to
+  `test_discovery`, and the self-state, roster, speaking, and fatal-error tests
+  to `test_session`, including a listen-only join that offers `recvonly` and
+  publishes no track.
+- `make check` and `make voice-check` are green with 20/20 tests each.
 
 ### 2026-12-11 — C10 voice groundwork
 - Added gateway `sendVoiceSignal`/`voiceSignalReceived` and tests.

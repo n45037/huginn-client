@@ -167,8 +167,16 @@ depend on the library. `HUGINN_VOICE=OFF` supplies the null engine instead.
 
 The controller calls the REST lifecycle, builds the peer from the session's ICE
 servers and media policy, maps local SDP and ICE to `VOICE_SIGNAL`, and maps
-server signals back into the peer. A gateway disconnect, a move, a fatal
-signal, or an explicit leave tears the peer down. Sessions are never resumed.
+server signals back into the peer. It owns self mute/deafen, transmission
+mode, the voice roster from `voice.state`/`voice.speaking`, and the C11-facing
+signals.
+
+The peer connection runs on the engine's signaling thread. The audio device
+module is created, enumerated, and released on the engine's worker thread, so
+device selection and teardown satisfy libwebrtc's thread checks. The peer is
+the polite WebRTC endpoint: glare rolls back the local offer, answers the
+server, and reoffers. A gateway disconnect, a move, a fatal signal, or an
+explicit leave tears the peer down. Sessions are never resumed.
 
 ## UI structure
 

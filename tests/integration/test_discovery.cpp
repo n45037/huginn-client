@@ -54,6 +54,7 @@ class DiscoveryTest final : public QObject {
 private slots:
     void allowedUrlPolicy();
     void validDocument();
+    void mediaFlagsAreAdditive();
     void rejectsAnotherOrigin();
     void rejectsUnsupportedVersion();
     void rejectsMalformedDocument();
@@ -102,6 +103,23 @@ void DiscoveryTest::validDocument() {
     QCOMPARE(result.discovery->attachmentMb, 25);
     QVERIFY(result.discovery->feature(QStringLiteral("media")));
     QVERIFY(!result.discovery->feature(QStringLiteral("unknown")));
+}
+
+void DiscoveryTest::mediaFlagsAreAdditive() {
+    huginn::api::NestDiscovery discovery;
+    discovery.features.insert(QStringLiteral("media"), true);
+    QVERIFY(discovery.feature(QStringLiteral("media")));
+    QVERIFY(discovery.feature(QStringLiteral("voice")));
+    QVERIFY(discovery.feature(QStringLiteral("video")));
+    QVERIFY(!discovery.feature(QStringLiteral("unknown")));
+
+    discovery.features.insert(QStringLiteral("voice"), false);
+    QVERIFY(!discovery.feature(QStringLiteral("voice")));
+    QVERIFY(discovery.feature(QStringLiteral("video")));
+
+    discovery.features.insert(QStringLiteral("media"), false);
+    QVERIFY(!discovery.feature(QStringLiteral("voice")));
+    QVERIFY(!discovery.feature(QStringLiteral("video")));
 }
 
 void DiscoveryTest::rejectsAnotherOrigin() {

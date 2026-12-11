@@ -160,6 +160,85 @@ void NestApi::fetchMessages(const QUrl& apiBaseUrl, const QString& accessToken,
         });
 }
 
+namespace {
+
+ApiVoiceSession parseVoiceSession(const nlohmann::json& document) {
+    ApiVoiceSession session;
+    session.sessionId = QString::fromStdString(document.at("voice_session_id").get<std::string>());
+    session.channelId = QString::fromStdString(document.at("channel_id").get<std::string>());
+    session.userId = QString::fromStdString(document.at("user_id").get<std::string>());
+    session.selfMute = document.value("self_mute", false);
+    session.selfDeaf = document.value("self_deaf", false);
+    session.selfVideo = document.value("self_video", false);
+    session.selfStream = document.value("self_stream", false);
+    session.serverMute = document.value("server_mute", false);
+    session.serverDeaf = document.value("server_deaf", false);
+    session.polite = document.value("polite", true);
+
+    if (document.contains("media")) {
+        const auto& media = document["media"];
+        if (media.contains("audio_codecs")) {
+            for (const auto& codec : media["audio_codecs"]) {
+                session.media.audioCodecs.append(QString::fromStdString(codec.get<std::string>()));
+            }
+        }
+        if (media.contains("video_codecs")) {
+            for (const auto& codec : media["video_codecs"]) {
+                session.media.videoCodecs.append(QString::fromStdString(codec.get<std::string>()));
+            }
+        }
+        if (media.contains("opus")) {
+            const auto& opus = media["opus"];
+            session.media.sampleRateHz = opus.value("sample_rate_hz", 48000);
+            session.media.channels = opus.value("channels", 1);
+            session.media.frameDurationMs = opus.value("frame_duration_ms", 20);
+            session.media.maxBitrateBps = opus.value("max_bitrate_bps", 64000);
+            session.media.dtx = opus.value("dtx", false);
+            session.media.fec = opus.value("fec", true);
+        }
+        session.media.maxParticipants = media.value("max_participants", 0);
+    }
+
+    if (document.contains("ice_servers")) {
+        for (const auto& item : document["ice_servers"]) {
+            ApiIceServer server;
+            for (const auto& entry : item.at("urls")) {
+                server.urls.append(QString::fromStdString(entry.get<std::string>()));
+            }
+            if (item.contains("username")) {
+                server.username = QString::fromStdString(item["username"].get<std::string>());
+            }
+            if (item.contains("credential")) {
+                server.credential = QString::fromStdString(item["credential"].get<std::string>());
+            }
+            session.iceServers.append(std::move(server));
+        }
+    }
+
+    if (document.contains("participants")) {
+        for (const auto& item : document["participants"]) {
+            ApiVoiceParticipant participant;
+            participant.channelId =
+                QString::fromStdString(item.at("channel_id").get<std::string>());
+            participant.userId = QString::fromStdString(item.at("user_id").get<std::string>());
+            if (item.contains("voice_session_id") && item["voice_session_id"].is_string()) {
+                participant.sessionId =
+                    QString::fromStdString(item["voice_session_id"].get<std::string>());
+            }
+            participant.selfMute = item.value("self_mute", false);
+            participant.selfDeaf = item.value("self_deaf", false);
+            participant.serverMute = item.value("server_mute", false);
+            participant.serverDeaf = item.value("server_deaf", false);
+            participant.selfVideo = item.value("self_video", false);
+            participant.selfStream = item.value("self_stream", false);
+            session.participants.append(std::move(participant));
+        }
+    }
+    return session;
+}
+
+} // namespace
+
 void NestApi::joinVoice(const QUrl& apiBaseUrl, const QString& accessToken,
                         const QString& channelId, bool selfMute, bool selfDeaf,
                         std::function<void(ApiVoiceSession, ApiError)> callback) {
@@ -180,39 +259,44 @@ void NestApi::joinVoice(const QUrl& apiBaseUrl, const QString& accessToken,
                 return;
             }
             try {
-                const auto document = nlohmann::json::parse(response.body.constData());
-                ApiVoiceSession session;
-                session.sessionId =
-                    QString::fromStdString(document.at("voice_session_id").get<std::string>());
-                session.channelId =
-                    QString::fromStdString(document.at("channel_id").get<std::string>());
-                session.userId = QString::fromStdString(document.at("user_id").get<std::string>());
-                session.selfMute = document.value("self_mute", false);
-                session.selfDeaf = document.value("self_deaf", false);
-                session.selfVideo = document.value("self_video", false);
-                session.selfStream = document.value("self_stream", false);
-                session.serverMute = document.value("server_mute", false);
-                session.serverDeaf = document.value("server_deaf", false);
-                session.polite = document.value("polite", true);
-                if (document.contains("media") && document["media"].contains("max_participants")) {
-                    session.maxParticipants = document["media"]["max_participants"].get<int>();
-                }
-                for (const auto& item : document.at("ice_servers")) {
-                    ApiIceServer server;
-                    for (const auto& entry : item.at("urls")) {
-                        server.urls.append(QString::fromStdString(entry.get<std::string>()));
-                    }
-                    if (item.contains("username")) {
-                        server.username =
-                            QString::fromStdString(item["username"].get<std::string>());
-                    }
-                    if (item.contains("credential")) {
-                        server.credential =
-                            QString::fromStdString(item["credential"].get<std::string>());
-                    }
-                    session.iceServers.append(std::move(server));
-                }
-                callback(std::move(session), ApiError{});
+                callback(parseVoiceSession(nlohmann::json::parse(response.body.constData())),
+                         ApiError{});
+            } catch (const std::exception&) {
+                ApiError error;
+                error.code = QStringLiteral("invalid_response");
+                error.message = QStringLiteral("The nest returned an unreadable voice session.");
+                callback({}, std::move(error));
+            }
+        });
+}
+
+void NestApi::updateVoice(const QUrl& apiBaseUrl, const QString& accessToken,
+                          const QString& channelId, std::optional<bool> selfMute,
+                          std::optional<bool> selfDeaf,
+                          std::function<void(ApiVoiceSession, ApiError)> callback) {
+    QUrl url = apiBaseUrl;
+    QString path = url.path();
+    while (path.endsWith(QLatin1Char('/'))) {
+        path.chop(1);
+    }
+    url.setPath(path + QStringLiteral("/channels/") + channelId + QStringLiteral("/voice"));
+    QJsonObject body;
+    if (selfMute.has_value()) {
+        body[QStringLiteral("self_mute")] = *selfMute;
+    }
+    if (selfDeaf.has_value()) {
+        body[QStringLiteral("self_deaf")] = *selfDeaf;
+    }
+    client_.patchJson(
+        url, QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken.toUtf8(),
+        [callback = std::move(callback)](HttpResponse response) mutable {
+            if (!response.ok()) {
+                callback({}, response.error);
+                return;
+            }
+            try {
+                callback(parseVoiceSession(nlohmann::json::parse(response.body.constData())),
+                         ApiError{});
             } catch (const std::exception&) {
                 ApiError error;
                 error.code = QStringLiteral("invalid_response");

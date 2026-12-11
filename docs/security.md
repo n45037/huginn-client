@@ -87,6 +87,9 @@ follow an unvalidated URL.
   output.
 - Validate the SDP profile and DTLS fingerprint presence before applying an
   answer or offer. Refuse a changed certificate without a new negotiation.
+  Discard ICE candidates for a stale `negotiation_id`.
+- `VOICE_SIGNAL.error` messages are untrusted nest text. Render them as plain
+  text and never as HTML; follow `fatal`, not the message.
 - Media is DTLS-SRTP between the client and the nest SFU. The SFU can see media
   and is part of the nest trust boundary. There is no end-to-end encryption in
   v1.
