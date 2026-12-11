@@ -184,7 +184,9 @@ the local settings table. `src/model/voice_state.h` carries the UI-facing
 roster, device, and transmission-mode types, so `src/ui` never includes a core
 voice header. The window receives rosters and self state through queued
 signals and emits join, leave, mute, deafen, push-to-talk, device, mode, and
-microphone-test intents back to the app. Widgets never touch the engine.
+microphone-test intents back to the app. Widgets never touch the engine. The
+session releases the peer and the WebRTC engine when the gateway stops, so a
+disconnected client holds no audio device.
 
 ## UI structure
 

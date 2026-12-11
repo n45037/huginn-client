@@ -181,7 +181,9 @@ Updated: 2026-12-11 by OpenCode (C11 voice UX complete)
   level, and leave controls. Toolbar and menu actions mirror the state, and
   hold-to-talk works with Ctrl/Cmd+Space. The audio dialog selects input and
   output devices, transmission mode, and a microphone test. The transmission
-  mode and device GUIDs persist in the local settings table.
+  mode and device GUIDs persist in the local settings table. The peer and the
+  WebRTC engine are released when the gateway stops, so a disconnected client
+  holds no audio device.
 - **Design system:** `src/ui/theme.*` holds the light and dark tokens, the
   palette roles, a small style sheet, the Fusion style, and the per-platform UI
   font. `HUGINN_THEME` and `[ui] theme` select the theme.
