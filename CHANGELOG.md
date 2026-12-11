@@ -62,6 +62,13 @@ No release has been tagged from this tree yet. The release process is in
   local `QSettings` preference store, saved-nest bookmarks with reconnect and
   removal, mention and mention-everyone parsing, channel unread markers, and
   best-effort desktop notifications gated on mention and active-channel state.
+- C13 release packaging: `make package` builds a voice release and stages a
+  macOS app bundle with deployed Qt frameworks, notices, an ad-hoc signature,
+  and `SHA256SUMS`; a tag-driven release workflow drafts three-platform
+  archives; release docs and ADR 0008 define unsigned builds and manual
+  updates. The offscreen font-alias startup cost was removed, the shell first
+  frame measures 110 ms in release, and the data-folder and settings
+  placeholders are gone.
 
 ### Changed
 

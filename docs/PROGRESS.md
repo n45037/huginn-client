@@ -1,30 +1,36 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete)
+Updated: 2026-12-11 by OpenCode (C13 packaging and polish complete)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — C12 settings, notifications, bookmarks: the
-  settings dialog, local preferences, saved nests, mention parsing, unread
-  markers, and desktop notification gating.
-- **Current chunk:** C12 — Settings, notifications, bookmarks. **Status:
-  complete.**
-- **Exact next task:** materialize `plans/13-release.md` from the C13 row in
-  `docs/PLAN.md` and start C13 Task 1 — packaging and release artifacts.
-- **Next chunk:** C13 — Performance, polish, packaging.
+- **Last session:** 2026-12-11 — C13 packaging and polish: release archives,
+  the tag workflow, unsigned/manual-update policy, shell first-frame tuning,
+  data-folder/settings polish, and package verification.
+- **Current chunk:** C13 — Performance, polish, packaging. **Status: complete.**
+- **Exact next task:** materialize `plans/14-guide.md` from the C14 row in
+  `docs/PLAN.md` and start C14 Task 1 — the guide rewrite and release
+  readiness.
+- **Next chunk:** C14 — Client guide and release readiness.
 - **Build/test:** `make check` is green locally on macOS arm64:
-  - `make lint`: headers (100 source files), layers, and clang-format pass.
+  - `make lint`: headers (113 source files), layers, and clang-format pass.
   - `make test`: 24 of 24 Qt Test targets pass, including the chat model,
     tree model, nest API, store, session, gateway, discovery, auth, flock,
     identity, vault, preferences, onboarding, connect, settings, bookmarks,
     voice audio, and widget tests.
-  - `make docs-check`: 34 Markdown files, 83 links, 21 guide sections, protocol
+  - `make docs-check`: 37 Markdown files, 86 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
-  - `make perf`: startup median 595 ms over five runs (dev Debug, offscreen)
-    on a busy host. The C03 baseline was 311 ms; the host was loaded. C13 owns
-    the release comparison.
+  - `make perf`: startup median 111 ms over five runs (dev Debug, offscreen);
+    the release binary measures 110 ms. The offscreen `Sans Serif` alias cost
+    was removed. The probe measures the shell first frame before the identity
+    keychain read and service setup.
   - `./build/dev/huginn-client --version` prints client 0.1.0, Qt 6.12.1, and
     protocol 1.0.0-rc.2.
+- **Package:** `make package` builds a release with voice and produces
+  `dist/huginn-client-0.1.0-macos-arm64.zip`, about 33 MB compressed and 83 MB
+  uncompressed. `plutil -lint`, `codesign --verify --deep --strict`,
+  `--version`, and the SHA-256 checksum pass. The archive has only
+  `libqsqlite` from the SQL drivers and is ad-hoc signed.
 - **Voice build:** `make voice-check` passes 24 of 24 tests, including the real
   libwebrtc loopback and polite-rollback tests and the session voice tests. The
   engine creates the Core Audio device, enumerates it, and tears it down on its
@@ -180,6 +186,10 @@ Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete
   and emit `voiceRosterChanged(channelId, roster)`, `voiceSpeakingChanged`, and
   `selfVoiceStateChanged`. A fatal `VOICE_SIGNAL.error` leaves and deletes the
   session.
+- **Release:** `scripts/package.sh`, `make package`, and
+  `.github/workflows/release.yml` build, deploy, checksum, and draft a release.
+  ADR 0008 records unsigned builds (ad-hoc on macOS) and manual updates.
+  `docs/release.md` has the full gate and rollback process.
 - **Settings and preferences:** the Settings dialog has Appearance,
   Notifications, Voice, Identity, and About pages. Theme changes apply
   immediately. Theme and notification choices live in the platform `QSettings`
@@ -242,7 +252,7 @@ Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete
   committed `.clangd` points clangd at it. `make tidy` uses the committed
   `.clang-tidy` and is skipped when clang-tidy is missing.
 - **Checks:** `scripts/check_headers.py`, `check_layers.py`, and
-  `check_docs.py`, with the module boundary enforced and 100 source files
+  `check_docs.py`, with the module boundary enforced and 113 source files
   carrying the AGPL header.
 - **Tests:** build info, config/defaults/TOML/overrides/validation, log
   redaction, crash report formatting, voice engine selection/creation, and the
@@ -255,7 +265,7 @@ Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete
 
 - **libwebrtc log sink is temporary.** The engine sets `LS_WARNING` on the
   global WebRTC logger. Route WebRTC logs through the client sink with redaction
-  in C13 instead of changing the global level globally.
+  in a later release instead of changing the global level globally.
 - **Opus frame duration is fixed at 20 ms.** The public modular factory API does
   not expose `AudioEncoderOpus` frame length. The session rejects a join whose
   media policy requires 10, 40, or 60 ms with a clear error and a leave. A
@@ -268,7 +278,7 @@ Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete
   gap is recorded for a protocol change.
 - **Unread counts are session-local.** They come from dispatch events and clear
   when a channel opens; `read_states` is stored but a full read/unread
-  synchronization with the nest is C13 polish.
+  synchronization with the nest is later polish.
 - **Notification click only activates the window.** It cannot open the channel
   or reply; no protocol field defines a notification action.
 - **Listen-only uses role permissions without channel overwrites.** The cached
@@ -288,8 +298,8 @@ Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete
 - **No member/role UI.** The data is fetched and cached; the member list and
   role colors arrive with the chat/profile work.
 - **The session-thread lifecycle has no dedicated long-running test.** The app
-  start/stop path and `test_session`'s thread case exercise it; C13 adds a
-  stress/reconnect test.
+  start/stop path and `test_session`'s thread case exercise it; a later chunk
+  can add a stress/reconnect test.
 - **Reconnect state is in memory only.** Resume tokens and the last sequence
   are lost on restart, so a restart always starts a fresh gateway session.
 - **Live suite.** No disposable nest/flock was available, so `make live-test`
@@ -301,15 +311,9 @@ Updated: 2026-12-11 by OpenCode (C12 settings, notifications, bookmarks complete
 - **Linux and Windows screenshot baselines are missing.** The widget test skips
   the comparison there; run it with `HUGINN_UPDATE_BASELINES=1` on those
   platforms and commit the images.
-- **The shell is static.** No channel data, tabs, or messages are fetched; C08
-  and C09 replace the stock tree and plain-text chat.
-- **Startup measured 582 ms in a Debug offscreen build in this session.** The
-  300 ms budget applies to release; the host was busy (load above 1.7) and the
-  C03 baseline was 311 ms. C13 measures release and tunes.
-- **No live suite.** `make live-test` fails by design until C07.
-- **No performance baseline.** `make perf` fails by design until C03.
-- **No packaging.** `make package` fails by design until C13. The release voice
-  binary is 23 MB unstripped and 19 MB stripped before Qt libraries.
+- **Linux and Windows archives are unverified locally.** The release workflow
+  builds and packages them; the first tag run must verify the deploy tools and
+  clean-profile launch.
 - **Config is read-only.** Saved settings and drafts arrive with the store.
 - **Company name and domain:** `Huginn` / `huginn.dev` are placeholders in
   `main.cpp` and `paths`. Confirm before release so data paths do not move.
@@ -527,7 +531,7 @@ make spec-check
 make sync-spec
 make perf                       # startup probe median
 make live-test                  # fails until C07, by design
-make package                    # fails until C13, by design
+make package                    # release build with voice + dist archive
 ```
 
 The first `make voice-check` needs `nasm` and the audio headers on Linux. It
@@ -558,11 +562,11 @@ ctest --test-dir build/voice --output-on-failure
   `SessionController::voiceEngine()`, and the ADM lives on the engine worker.
   WebRTC log redaction remains a follow-up.
 - The monolithic libwebrtc archive still contains video codecs that 0.1.0 does
-  not use. C13 measures the packaged archive against the 60 MB budget.
+  not use. The packaged macOS archive is 33 MB, inside the 60 MB budget.
 - Confirm the organization name and domain (`Huginn` / `huginn.dev`) so
   `QStandardPaths` locations are stable before the first release.
-- Choose whether the first release signs builds; the current plan is unsigned
-  with manual updates (ADR 0008, C13).
+- Signing and automatic updates are deferred and need a new ADR; 0.1.0 is
+  unsigned (ad-hoc on macOS) with manual updates (ADR 0008).
 - Decide whether to ship a system-wide push-to-talk hotkey. The first release
   uses an in-application shortcut only.
 - Per-user volume needs a normative track-to-user mapping or a nest track ID
@@ -585,7 +589,7 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C12 complete, origin on GitHub |
+| Git repository | `main`, C13 complete, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
@@ -594,12 +598,12 @@ ctest --test-dir build/voice --output-on-failure
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
 | Voice | REST lifecycle, polite libwebrtc peer, audio controls, per-channel roster, device selection, voice UI |
 | UI | themed shell, onboarding, identity, connect, voice strip and audio dialog |
-| Performance | startup probe; 595 ms Debug offscreen this session, 311 ms C03 baseline |
+| Performance | shell first frame 111 ms Debug / 110 ms release; packaged archive 33 MB |
 | Tests | 12 unit + 6 integration + 6 widget targets, CTest, offscreen; voice, settings, and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C12 complete |
-| Next | C13 |
+| Current chunk | C13 complete |
+| Next | C14 |
 
 ## Chunk status
 
@@ -618,10 +622,23 @@ ctest --test-dir build/voice --output-on-failure
 | C10 Voice engine | complete | `16fa4c9` |
 | C11 Voice user experience | complete | `52b9a42` |
 | C12 Settings, notifications, bookmarks | complete | `bbcb480` |
-| C13 Performance, polish, packaging | not started | — |
+| C13 Performance, polish, packaging | complete | pending docs commit |
 | C14 Client guide and release readiness | not started | — |
 
 ## Session log (newest first)
+
+### 2026-12-11 — C13 packaging and polish complete
+- Added `scripts/package.sh` and a real `make package`: voice release build,
+  macOS app bundle, deployed Qt, notices, ad-hoc signature, archive, and
+  `SHA256SUMS`.
+- Added the tag-driven release workflow and ADR 0008; completed `release.md`.
+- Moved the shell first frame before the identity keychain read and removed the
+  offscreen `Sans Serif` alias cost; debug and release both measure about
+  110 ms.
+- Made Tools/Open data folder live, fixed the Settings tooltip, and replaced
+  the Nest menu placeholder with a Bookmarks entry.
+- Verified the archive: `plutil`, `codesign`, packaged `--version`, and checksum.
+- `make check` and `make voice-check` are green with 24/24 targets each.
 
 ### 2026-12-11 — C12 settings, notifications, bookmarks complete
 - Added the app preference store (`QSettings`) for theme and notification

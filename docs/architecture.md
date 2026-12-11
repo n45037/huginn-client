@@ -230,6 +230,21 @@ where the compact chat line style or the two-line tree row requires it.
 8. Start the gateway and session controller.
 9. Hydrate from cache, then sync from REST.
 
+## Packaging and release
+
+`scripts/package.sh` stages the host platform into `dist/`. On macOS it creates
+`Huginn.app`, writes the versioned `Info.plist`, runs `macdeployqt`, removes
+the SQL drivers the client does not need, ad-hoc signs the bundle, and zips it
+with `ditto`. Linux and Windows use `linuxdeployqt`/`windeployqt` when present.
+Every archive carries `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, and a
+SHA-256 entry.
+
+`.github/workflows/release.yml` runs only for `v*` tags or a manual dispatch.
+It verifies the tag against `CMakeLists.txt`, builds with `HUGINN_VOICE=ON`,
+tests `--version`, packages, and creates a draft GitHub release with a combined
+`SHA256SUMS`. 0.1.0 is unsigned and manual-update only (ADR 0008). The tag is
+the release boundary; `make package` is the local equivalent.
+
 ## Testing
 
 - Unit tests: protocol objects against pinned fixtures, permission helper,

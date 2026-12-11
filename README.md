@@ -10,19 +10,24 @@ implements that contract; it does not define it.
 
 ## Status
 
-C01–C09 are complete against protocol `1.0.0-rc.2`. The repository builds a
+C01–C12 are complete against protocol `1.0.0-rc.2`. The repository builds a
 C++20/Qt 6.12 application with the themed TeamSpeak-style shell, a portable
 Ed25519 identity with a 24-word recovery phrase and keychain or vault storage,
+settings and notifications, bookmarks, chat, a polite libwebrtc voice path,
 `--version` and `--help`, TOML configuration with environment overrides, stderr
-logging with secret redaction, a crash log, twenty Qt Test targets, offscreen
-screenshot baselines, a startup probe, and CI on macOS, Linux, and Windows.
-`HUGINN_VOICE=ON` adds the pinned libwebrtc engine; the default build stays
-light with the null engine. First run creates or restores the identity. ADR 0001, ADR 0002, and ADR 0003 record the
-toolkit, voice, and build decisions.
+logging with secret redaction, a crash log, twenty-four Qt Test targets,
+offscreen screenshot baselines, a startup probe, local release packaging, and
+CI on macOS, Linux, and Windows. `HUGINN_VOICE=ON` adds the pinned libwebrtc
+engine; the default build stays light with the null engine. First run creates or
+restores the identity. ADR 0001, ADR 0002, ADR 0003, and ADR 0008 record the
+toolkit, voice, build, and release decisions.
 
-The protocol, network, store, identity, chat, and voice session code follow in
-C04–C11. See [`docs/PLAN.md`](docs/PLAN.md) for the chunk index and
-[`docs/PROGRESS.md`](docs/PROGRESS.md) for the exact next task.
+The release candidate is `0.1.0`. `make package` produces a local archive under
+`dist/`; the tag-driven workflow creates a draft GitHub release. Builds are
+unsigned (ad-hoc on macOS) and updates are manual. See
+[`docs/release.md`](docs/release.md) for verification and rollback.
+[`docs/PLAN.md`](docs/PLAN.md) is the chunk index and
+[`docs/PROGRESS.md`](docs/PROGRESS.md) is the session hand-off.
 
 The retired Rust/GPUI client is archived at
 [`huginn-client-gpui`](https://github.com/n45037/huginn-client-gpui). Nothing in
@@ -31,9 +36,10 @@ that repository is developed further.
 ## First-release scope
 
 In scope: identity with a 24-word recovery phrase, connect by address or invite,
-bookmarks, directory (flock) search, channel tree, message history, send, edit,
-delete, typing, and voice with push-to-talk, voice activity, mute, deafen, and
-per-user volume.
+bookmarks, directory (flock) search, channel tree, message history, send,
+typing, and voice with push-to-talk, voice activity, mute, and deafen.
+Message edit/delete, attachments, reactions, and per-user volume remain later
+work; per-user volume needs a protocol-defined track-to-user mapping.
 
 Out of scope: attachments, reactions, emoji picker, GIF picker, several nests at
 once, camera video, screen sharing, direct messages, mobile, and web.
@@ -76,7 +82,7 @@ make live-test    # disposable nest and flock, then the live suite
 make perf         # startup probe median
 make docs-check   # links, anchors, guide sections, spec version
 make headers-check
-make package      # build a local release archive under dist/
+make package      # release build with voice + archive under dist/
 make sync-spec    # re-vendor the pinned protocol snapshot
 make spec-check   # verify the vendored snapshot against the protocol repo
 ```

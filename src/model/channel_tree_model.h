@@ -101,6 +101,7 @@ private:
 
     CommunityState community_;
     QHash<QString, VoiceRoster> rosters_;
+    QHash<QString, QPair<int, bool>> unreadOverrides_;
     QVector<Node> nodes_;
     QVector<int> roots_;
 };

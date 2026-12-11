@@ -94,6 +94,7 @@ signals:
     void bookmarksRequested();
     void bookmarkConnectRequested(const QString& url);
     void bookmarkRemoveRequested(const QString& url);
+    void openDataFolderRequested();
     void channelSelected(const QString& channelId);
     void messageSubmitted(const QString& channelId, const QString& text);
     void draftChanged(const QString& channelId, const QString& text);

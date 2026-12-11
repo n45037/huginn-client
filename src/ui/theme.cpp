@@ -86,6 +86,12 @@ void applyTheme(QApplication& application, ThemeMode mode) {
 
     QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
 #if defined(Q_OS_MACOS)
+    // The offscreen platform reports the missing "Sans Serif" alias and pays a
+    // large font-alias population cost on every start. The native macOS font is
+    // a real family; use Helvetica only for the offscreen alias.
+    if (font.family().contains(QStringLiteral("Sans Serif"))) {
+        font.setFamily(QStringLiteral("Helvetica"));
+    }
     font.setPixelSize(13);
 #elif defined(Q_OS_WIN)
     font.setPointSize(9);

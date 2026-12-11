@@ -51,7 +51,9 @@ when their feature is expected to move a number.
 
 | Date | Build | Start | Idle RSS | Voice RSS | Idle CPU | Scroll | Notes |
 |---|---|---|---|---|---|---|---|
-| 2026-12-10 | dev Debug, macOS arm64 (M1 Max), offscreen | 311 ms | — | — | — | — | startup probe median of 5; about 200 ms is Qt font alias population in offscreen mode. Release is measured in C13. |
+| 2026-12-10 | dev Debug, macOS arm64 (M1 Max), offscreen | 311 ms | — | — | — | — | initial shell probe; about 200 ms was Qt font alias population. |
+| 2026-12-11 | dev Debug, macOS arm64, offscreen | 111 ms | — | — | — | — | `Sans Serif` alias removed for the offscreen platform; probe measures the shell first frame before identity and services. |
+| 2026-12-11 | release, macOS arm64, offscreen, voice ON | 110 ms | — | — | — | — | median of 5; packaged binary reports 0.1.0 / Qt 6.12.1 / 1.0.0-rc.2. |
 
 ## Regressions
 
@@ -63,7 +65,13 @@ regression by changing the target; change the target only with an ADR.
 
 `make perf` builds the dev binary and runs `scripts/perf.sh`, which starts
 `huginn-client --startup-probe` five times with `QT_QPA_PLATFORM=offscreen`.
-The app prints `startup_ms=N` on the first event-loop turn after `show()` and
-exits. The number includes process startup through the first shell layout, not
-the native window server frame; the release build is the one compared against
-the 300 ms budget in C13.
+The app shows the shell, processes the first paint without user input, prints
+`startup_ms=N`, and exits. The number covers process startup through the first
+shell frame and deliberately excludes the OS keychain identity read and the
+session service setup, which happen after the first frame. The release build is
+the one compared against the 300 ms budget.
+
+The navigation identity read is the largest variable in the full cold start.
+It moves after the first frame in C13; a slow keychain can still freeze the
+shell while it completes, and a future release should move it to a worker and
+show a loading state.

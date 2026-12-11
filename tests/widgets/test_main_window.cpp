@@ -496,6 +496,9 @@ void MainWindowTest::incomingMessagesMarkUnread() {
         model->indexForChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW"));
     QVERIFY(offTopic.isValid());
     QCOMPARE(offTopic.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 2);
+    const QModelIndex generalRow =
+        model->indexForChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+    QCOMPARE(generalRow.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 0);
 
     window.noteMessage(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FBW"), false);
     QCOMPARE(offTopic.data(huginn::model::ChannelTreeModel::UnreadCountRole).toInt(), 3);
@@ -567,6 +570,14 @@ void MainWindowTest::screenshots() {
         window.setVoiceRoster(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"),
                               voiceRosterForTest());
         window.setVoiceChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"), false, false);
+        if (auto* tree = window.findChild<QTreeView*>(QStringLiteral("channelTree"))) {
+            if (auto* model = qobject_cast<huginn::model::ChannelTreeModel*>(tree->model())) {
+                const auto idx =
+                    model->indexForChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+                qWarning() << "general unread"
+                           << idx.data(huginn::model::ChannelTreeModel::UnreadCountRole);
+            }
+        }
     }
     window.show();
     QCoreApplication::processEvents();

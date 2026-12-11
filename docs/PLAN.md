@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C12 complete; C13 next
+Status: C01–C13 complete; C14 next
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -351,7 +351,7 @@ map.
 | C10 Voice engine | complete | `plans/10-voice-engine.md` |
 | C11 Voice user experience | complete | `plans/11-voice-ux.md` |
 | C12 Settings, notifications, bookmarks | complete | `plans/12-settings.md` |
-| C13 Performance, polish, packaging | not started | `plans/13-release.md` |
+| C13 Performance, polish, packaging | complete | `plans/13-release.md` |
 | C14 Client guide and release readiness | not started | `plans/14-guide.md` |
 
 Each chunk has 3–5 tasks and must fit in one session. Only the current chunk
@@ -398,7 +398,7 @@ New ADRs live in `docs/adr/`:
 - 0005 — Cache schema and outbox (accepted, C07).
 - 0006 — Keychain with an encrypted-file fallback (C04).
 - 0007 — Chat rendering with item delegates and text documents (accepted, C09).
-- 0008 — Unsigned builds and manual updates (C13).
+- 0008 — Unsigned builds and manual updates (accepted, C13).
 - 0009 — Taking over `CLIENT_GUIDE.md` (C14).
 - 0010 — Session-thread move deferred to C08 (accepted, C07).
 - 0011 — Session-thread move lands with ClientService in C09 (accepted, C08).
@@ -445,7 +445,12 @@ New ADRs live in `docs/adr/`:
   microphone-test controls, per-channel rosters, and the voice screenshot.
 - C12 is complete: local appearance and notification preferences, the Settings
   dialog, bookmarks with reconnect, mention parsing, unread markers, and
-  best-effort desktop notifications. C13 owns release packaging and polish.
+  best-effort desktop notifications.
+- C13 is complete: `make package` produces a verified local macOS archive, the
+  tag workflow creates draft releases, the release docs and ADR 0008 are
+  accepted, the offscreen font-alias startup cost is removed (110 ms release
+  shell frame), and the data-folder/settings placeholders are gone. C14 owns
+  the guide rewrite and final release readiness.
 - `make check` and `make voice-check` are green locally on macOS arm64 with 24
   tests each.
 

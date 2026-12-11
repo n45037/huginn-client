@@ -34,6 +34,7 @@ ChannelTreeModel::ChannelTreeModel(QObject* parent) : QAbstractItemModel(parent)
 
 void ChannelTreeModel::setCommunity(const CommunityState& community) {
     community_ = community;
+    unreadOverrides_.clear();
     rebuild();
 }
 
@@ -92,6 +93,7 @@ void ChannelTreeModel::setChannelUnread(const QString& channelId, int count, boo
         }
         node.unread = qMax(0, count);
         node.mentioned = mentioned;
+        unreadOverrides_.insert(channelId, {node.unread, node.mentioned});
         emit dataChanged(indexForNode(index, 0), indexForNode(index, 1),
                          {UnreadCountRole, MentionedRole});
         return;
@@ -142,8 +144,11 @@ void ChannelTreeModel::rebuild() {
             channelNode.name = channel.name;
             channelNode.topic = channel.topic;
             channelNode.roomId = channel.roomId;
-            channelNode.unread = channel.unreadCount;
-            channelNode.mentioned = channel.mentioned;
+            const auto override = unreadOverrides_.constFind(channel.id);
+            channelNode.unread =
+                override == unreadOverrides_.cend() ? channel.unreadCount : override->first;
+            channelNode.mentioned =
+                override == unreadOverrides_.cend() ? channel.mentioned : override->second;
             channelNode.nsfw = channel.nsfw;
             channelNode.parent = roomIndex;
             if (channel.type == QStringLiteral("text")) {

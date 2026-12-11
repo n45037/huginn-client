@@ -1,0 +1,177 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            qt_host: mac
+            qt_arch: clang_64
+            qt_dir: macos
+            cc: clang
+            cxx: clang++
+          - os: ubuntu-24.04
+            qt_host: linux
+            qt_arch: linux_gcc_64
+            qt_dir: gcc_64
+            cc: gcc
+            cxx: g++
+          - os: windows-latest
+            qt_host: windows
+            qt_arch: win64_msvc2022_64
+            qt_dir: msvc2022_64
+            cc: cl
+            cxx: cl
+    env:
+      QTDIR: ${{ github.workspace }}/.qt/6.12.1/${{ matrix.qt_dir }}
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-binary-cache
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf autoconf-archive automake libtool libltdl-dev \
+            ninja-build nasm libsecret-1-dev libasound2-dev \
+            libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libfontconfig1-dev libfreetype6-dev libdbus-1-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1
+
+      - name: Install macOS system dependencies
+        if: runner.os == 'macOS'
+        run: brew install autoconf autoconf-archive automake libtool ninja nasm
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install aqtinstall
+        shell: bash
+        run: |
+          python -m pip install --upgrade \
+            "aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4"
+
+      - name: Install Qt 6.12.1
+        shell: bash
+        run: |
+          python -m aqt install-qt "${{ matrix.qt_host }}" desktop 6.12.1 "${{ matrix.qt_arch }}" \
+            --outputdir "${{ github.workspace }}/.qt" \
+            --modules qtwebsockets
+
+      - name: Install vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ba0a3af9dbabc56fb515bf9d43f0ab12f95668f0
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: release-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'ports/**') }}
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Add Qt to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "$QTDIR/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare the binary cache
+        shell: bash
+        run: mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+
+      - name: Verify the tag matches the project version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^project(HuginnClient VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag=${GITHUB_REF_NAME#v}
+          test "$version" = "$tag" || {
+            echo "tag $GITHUB_REF_NAME does not match project version $version" >&2
+            exit 1
+          }
+
+      - name: Configure release with voice
+        shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: "clear;files,${{ env.VCPKG_DEFAULT_BINARY_CACHE }},readwrite"
+        run: |
+          cmake -S . -B build-release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="${{ matrix.cc }}" \
+            -DCMAKE_CXX_COMPILER="${{ matrix.cxx }}" \
+            -DCMAKE_PREFIX_PATH="$QTDIR" \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DHUGINN_VOICE=ON
+
+      - name: Build release
+        run: cmake --build build-release
+
+      - name: Test the release binary
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./build-release/huginn-client.exe --version
+          else
+            QT_QPA_PLATFORM=offscreen ./build-release/huginn-client --version
+          fi
+
+      - name: Package
+        shell: bash
+        run: bash scripts/package.sh build-release
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish draft
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Combine checksums
+        run: |
+          find artifacts -name SHA256SUMS -exec cat {} \; | sort -u > artifacts/SHA256SUMS
+          cat artifacts/SHA256SUMS
+      - name: Create the draft release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            artifacts/**/*.zip
+            artifacts/**/*.tar.gz
+            artifacts/SHA256SUMS

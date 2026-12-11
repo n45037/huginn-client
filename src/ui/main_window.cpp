@@ -172,7 +172,7 @@ void MainWindow::buildMenus() {
     auto* settingsAction = huginnMenu->addAction(tr("&Settings…"));
     settingsAction->setObjectName(QStringLiteral("settingsAction"));
     settingsAction->setShortcut(QKeySequence::Preferences);
-    settingsAction->setToolTip(tr("Settings arrive in C12"));
+    settingsAction->setToolTip(tr("Open settings"));
     connect(settingsAction, &QAction::triggered, this, &MainWindow::settingsRequested);
     huginnMenu->addSeparator();
     auto* quitAction = huginnMenu->addAction(tr("&Quit"));
@@ -204,8 +204,9 @@ void MainWindow::buildMenus() {
     connect(bookmarksAction, &QAction::triggered, this, &MainWindow::bookmarksRequested);
 
     auto* nestMenu = menuBar()->addMenu(tr("&Nest"));
-    auto* noNests = nestMenu->addAction(tr("No saved nests"));
-    noNests->setEnabled(false);
+    auto* bookmarksInNest = nestMenu->addAction(tr("&Bookmarks…"));
+    bookmarksInNest->setObjectName(QStringLiteral("nestBookmarksAction"));
+    connect(bookmarksInNest, &QAction::triggered, this, &MainWindow::bookmarksRequested);
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
     auto* identityAction = toolsMenu->addAction(tr("&Identity"));
@@ -216,7 +217,8 @@ void MainWindow::buildMenus() {
     audioSettingsAction_->setObjectName(QStringLiteral("audioSettingsAction"));
     connect(audioSettingsAction_, &QAction::triggered, this, &MainWindow::audioSettingsRequested);
     auto* dataAction = toolsMenu->addAction(tr("Open data &folder"));
-    dataAction->setEnabled(false);
+    dataAction->setObjectName(QStringLiteral("openDataFolderAction"));
+    connect(dataAction, &QAction::triggered, this, &MainWindow::openDataFolderRequested);
 
     auto* helpMenu = menuBar()->addMenu(tr("&Help"));
     auto* shortcutsAction = helpMenu->addAction(tr("&Keyboard shortcuts"));

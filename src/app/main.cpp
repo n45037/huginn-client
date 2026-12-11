@@ -35,7 +35,9 @@
 #include "ui/theme.h"
 
 #include <QApplication>
+#include <QDesktopServices>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -128,6 +130,20 @@ int main(int argc, char* argv[]) {
     huginn::AppPreferences preferences = huginn::loadPreferences(config);
     huginn::ui::applyTheme(application, huginn::ui::themeModeFromString(preferences.theme));
 
+    const QString aboutText =
+        QStringLiteral("Huginn Client %1\nQt %2\nhuginn-protocol %3\n\nAGPL-3.0-or-later")
+            .arg(huginn::build_info::clientVersion(), huginn::build_info::qtVersion(),
+                 huginn::build_info::specVersion());
+    MainWindow window(aboutText);
+    window.show();
+    application.processEvents(QEventLoop::ExcludeUserInputEvents);
+    if (startupProbe) {
+        std::printf("startup_ms=%lld\n", static_cast<long long>(startupTimer.elapsed()));
+        std::fflush(stdout);
+        huginn::logging::shutdown();
+        return 0;
+    }
+
     const auto passphraseProvider = [](bool creating) -> std::optional<QString> {
         bool accepted = false;
         const QString passphrase = QInputDialog::getText(
@@ -187,12 +203,6 @@ int main(int argc, char* argv[]) {
 
     qInfo().noquote() << huginn::build_info::summary();
 
-    const QString aboutText =
-        QStringLiteral("Huginn Client %1\nQt %2\nhuginn-protocol %3\n\nAGPL-3.0-or-later")
-            .arg(huginn::build_info::clientVersion(), huginn::build_info::qtVersion(),
-                 huginn::build_info::specVersion());
-
-    MainWindow window(aboutText);
     huginn::ui::Notifier notifier(&application);
     QObject::connect(&window, &MainWindow::identityRequested, &window, [&window, &identityManager] {
         huginn::ui::IdentityDialog dialog(*identityManager, &window);
@@ -235,6 +245,8 @@ int main(int argc, char* argv[]) {
                          dialog.setAddress(url);
                          dialog.exec();
                      });
+    QObject::connect(&window, &MainWindow::openDataFolderRequested, &window,
+                     [&config] { QDesktopServices::openUrl(QUrl::fromLocalFile(config.dataDir)); });
     QObject::connect(&window, &MainWindow::disconnectRequested, session,
                      [session] { session->stop(); });
     const auto applyState = [&window, &sessionNestName, &sessionUserName](
@@ -353,16 +365,6 @@ int main(int argc, char* argv[]) {
             session->stopMicrophoneTest();
         }
     });
-    window.show();
-
-    if (startupProbe) {
-        QTimer::singleShot(0, &application, [&application, &startupTimer] {
-            std::printf("startup_ms=%lld\n", static_cast<long long>(startupTimer.elapsed()));
-            std::fflush(stdout);
-            application.quit();
-        });
-    }
-
     const int result = application.exec();
     QMetaObject::invokeMethod(session, &huginn::session::SessionController::stop,
                               Qt::BlockingQueuedConnection);

@@ -27,6 +27,8 @@ QTDIR ?= $(HOME)/.huginn/qt/6.12.1/$(QT_ARCH)
 VCPKG_ROOT ?= $(CURDIR)/external/vcpkg
 BUILD_DIR ?= build/dev
 VOICE_BUILD_DIR ?= build/voice
+RELEASE_BUILD_DIR ?= build/release
+PACKAGE_VOICE ?= ON
 CMAKE ?= cmake
 CTEST ?= ctest
 SPEC_SOURCE ?= ../protocol/dist/spec-snapshot
@@ -92,7 +94,15 @@ headers-check:
 	python3 scripts/check_headers.py
 
 package:
-	@echo "package: release packaging is added in C13"; exit 1
+	$(CMAKE) -S . -G Ninja \
+		-DCMAKE_PREFIX_PATH="$(QTDIR)" \
+		-DCMAKE_TOOLCHAIN_FILE="$(VCPKG_ROOT)/scripts/buildsystems/vcpkg.cmake" \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+		-DHUGINN_VOICE=$(PACKAGE_VOICE) \
+		-B "$(RELEASE_BUILD_DIR)"
+	$(CMAKE) --build "$(RELEASE_BUILD_DIR)"
+	./scripts/package.sh "$(RELEASE_BUILD_DIR)"
 
 sync-spec:
 	./scripts/sync-spec.sh "$(SPEC_SOURCE)"
