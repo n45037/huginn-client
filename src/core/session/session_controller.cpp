@@ -1256,9 +1256,10 @@ bool SessionController::canSpeak() const {
                                          return candidate.userId == tokens_.userId;
                                      });
     if (member == community_.members.cend()) {
-        // The community snapshot may not have arrived yet; the server remains
-        // authoritative and rejects an unauthorized track.
-        return true;
+        // Without a member snapshot, SPEAK is unknown. Fail closed: keep the
+        // session listen-only until a community sync proves the permission.
+        // The nest and SFU remain authoritative either way.
+        return false;
     }
     if (member->owner) {
         return true;
