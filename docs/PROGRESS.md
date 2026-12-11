@@ -1,11 +1,16 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (heartbeat, bookmark, and Windows packaging fixes)
+Updated: 2026-12-11 by OpenCode (C15 session continuity and community management)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — post-C14 Windows packaging fix: the package now
-  copies vcpkg's dynamic runtime DLLs into the Windows archive. The previous
+- **Last session:** 2026-12-11 — C15 session continuity and community
+  management. Access tokens now refresh before expiry and after a gateway auth
+  rejection, the member directory and roles stay live from gateway events, the
+  member list is a foldable third pane, voice re-evaluates `SPEAK` without a
+  rejoin, and rooms/channels/roles can be managed from the client.
+- **Previous session:** 2026-12-11 — post-C14 Windows packaging fix: the package
+  now copies vcpkg's dynamic runtime DLLs into the Windows archive. The previous
   archive omitted `libsodium.dll` and the WebRTC dependencies, so the staged exe
   could not start and packaging exited 127.
 - **Previous session:** 2026-12-11 — post-C14 bookmark lifetime fix: the local
@@ -14,14 +19,69 @@ Updated: 2026-12-11 by OpenCode (heartbeat, bookmark, and Windows packaging fixe
 - **Earlier sessions:** 2026-12-11 — post-C14 gateway heartbeat fix; C14 client
   guide and release readiness. The C++/Qt guide, ADR 0009, and the 0.1.0
   checklist are complete.
-- **Current chunk:** C14 — Client guide and release readiness. **Status:
-  complete. This is the last planned chunk.** The heartbeat fix is a post-C14
-  bug fix, not a new chunk.
-- **Exact next task:** no implementation chunk remains. Review the tree, then
-  create and push `v0.1.0` as a human release action; the tag workflow drafts
-  the release. Do not tag from an unattended session.
-- **Next:** 0.1.0 release review and tag.
-- **Windows package:** release run `48787286972` is green on all three
+- **Current chunk:** C15 — Session continuity and community management.
+  **Status: implemented and green; live smoke test pending.**
+- **Exact next task:** run the C15 live smoke test against a disposable nest
+  with two identities: let an access token expire and confirm one refresh, rename
+  a channel through Nest → Manage community, join voice, change the role so the
+  member gains `SPEAK`, and confirm audio publishes without leaving. Record the
+  result here. Do not start a C16 chunk.
+- **Next:** C15 live verification, then 0.1.0 release review and tag.
+- **C15 implementation:**
+  - **Token lifecycle.** `SessionController` schedules a refresh one minute
+    before `access_expires_at`, serializes concurrent refreshes, retries a REST
+    request once after `401 token_expired`, and emits `tokensRefreshed`; the app
+    writes the rotated pair through `NestAuth::secretNameFor` +
+    `serializeTokenPairJson`. `GatewayClient::updateTokens` and the auth-rejected
+    path refresh and re-identify on a fresh socket. The refresh token rotates, so
+    only one refresh may be in flight.
+  - **Live community.** `member.add`, `member.update`, `member.remove`,
+    `role.create`, `role.update`, `role.delete`, and `presence.update` update the
+    in-memory community and the SQLite cache; presence is merged and never
+    stored. `MemberListModel` groups owner/online/offline, uses the highest
+    positioned role color, and shows voice channel and mute state. The new third
+    pane toggles from the View menu, a toolbar action, and `Ctrl/Cmd+Shift+M`;
+    visibility and width persist in `QSettings`. Mute moved to
+    `Ctrl/Cmd+Shift+U`.
+  - **Voice.** `joinVoice` refreshes a stale community before the first peer, the
+    join retries `401` once, and `VoiceEngine::setCanSpeak` attaches or detaches
+    the microphone track and re-offers when the effective `SPEAK` changes.
+    `channel_tree_model` resolves participant names from the member directory
+    instead of showing raw user IDs.
+  - **Management.** `CommunityDialog` has Rooms, Channels, and Roles tabs.
+    Channels support `text`, `voice`, and `video` (custom types preserved), name,
+    topic, position, NSFW, and slowmode. The Nest menu exposes Manage community
+    only when the local owner/`ADMINISTRATOR`/`MANAGE_CHANNELS`/`MANAGE_ROLES`
+    resolution allows it; the nest still authorizes every mutation. Role CRUD is
+    now documented in `CLIENT_GUIDE.md` section 8.
+  - **Tests.** Added `test_member_list_model`, `test_community_dialog`, session
+    coverage for token refresh/re-identify, member/role/presence dispatch, CRUD
+    request bodies and permission denial, and a main-window member-pane test.
+    Screenshot baselines were regenerated.
+- **Build/test:** `make lint` (121 source files), `make test` (26/26), and
+  `make voice-check` (26/26) are green on macOS arm64. `make docs-check` passes
+  with 40 Markdown files, 88 links, 21 guide sections, and protocol
+  `1.0.0-rc.2` pinned.
+- **Live smoke pending:** `make live-test` still reports that no disposable nest
+  is configured. The deployed nest at `https://huginn.mkfolder.dev` is the
+  candidate, but the live C15 checks need a GUI session, the owner keychain
+  identity, and a second member identity.
+- **Known traps:**
+  - `member.remove` is applied and deletes the cached row, but the pinned spec
+    notes the nest may not produce it yet; do not treat its absence as a client
+    bug.
+  - Presence defaults to `offline` for members with no event and is intentionally
+    not persisted; the member pane can show everyone offline until presence
+    events arrive after a full resync.
+  - The action shortcut uses Qt's `CTRL` constant, which maps to Command on
+    macOS. Mute is now `Ctrl/Cmd+Shift+U`; the shortcut help lists both.
+  - `CommunityDialog` edits the decimal permission bitfield as text. Invalid
+    input becomes `0`; the nest re-checks every value.
+  - Role hierarchy and the default `@everyone` role are enforced by the nest.
+    The dialog disables save/delete for `@everyone` and surfaces the server
+    error otherwise.
+- **Next:** run the live smoke, then 0.1.0 release review and tag.
+- **Previous release state:** release run `48787286972` is green on all three
   platforms. The Windows artifact is
   `huginn-client-0.1.0-windows-x86_64.zip`, 61 MB, 85 files, SHA-256
   `6d935d83f449088443446795abdb83ef3315adb4527c30c46826d1e4b7436da6`. It
@@ -187,6 +247,22 @@ Updated: 2026-12-11 by OpenCode (heartbeat, bookmark, and Windows packaging fixe
   roles with cursor paging. The session controller caches them, loads the cache
   before the socket, and applies `room.*` and `channel.*` events in memory and
   in SQLite.
+- **Session continuity:** access tokens refresh one minute before expiry through
+  one in-flight request. A `401 token_expired` retries once, a gateway auth
+  rejection refreshes and re-identifies on a new socket, and the rotated pair is
+  written back to the secure store.
+- **Live directory:** `member.*`, `role.*`, and `presence.update` update the
+  in-memory community and the cache (presence is never stored). The member pane
+  groups the owner, online, and offline members, colors names by role, and shows
+  voice status. It persists visibility and width and toggles from the View menu,
+  toolbar, and `Ctrl/Cmd+Shift+M`; mute moved to `Ctrl/Cmd+Shift+U`.
+- **Community management:** the Nest menu opens a Rooms/Channels/Roles dialog
+  when the local owner or effective `MANAGE_CHANNELS`/`MANAGE_ROLES` resolution
+  allows it. Channels cover text, voice, and video plus name, topic, position,
+  NSFW, and slowmode. The nest authorizes every request.
+- **Speak gating:** a voice join refreshes a stale community first, and the media
+  peer attaches or detaches the microphone track when `SPEAK` changes, with a
+  fresh offer. No leave/rejoin is needed.
 - **Tree:** `src/model/channel_tree_model.*` builds rooms → channels in position
   order with unread, mention, topic, and kind roles; `src/ui/tree` draws the
   two-line rows. The shell uses a `QTreeView`, not a `QTreeWidget`.
@@ -638,21 +714,21 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C14 complete + heartbeat fix, origin on GitHub |
+| Git repository | `main`, C15 implemented + green, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
 | Config | TOML + environment overrides, validation |
 | Logging | stderr with redaction; WebRTC logs at warning |
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
-| Voice | REST lifecycle, polite libwebrtc peer, audio controls, per-channel roster, device selection, voice UI |
-| UI | themed shell, onboarding, identity, connect, voice strip and audio dialog |
+| Voice | REST lifecycle, polite libwebrtc peer, dynamic `setCanSpeak`, audio controls, per-channel roster, device selection, voice UI |
+| UI | themed shell, member list pane, community management dialog, onboarding, identity, connect, voice strip and audio dialog |
 | Performance | shell first frame 111 ms Debug / 110 ms release; packaged archive 33 MB |
-| Tests | 12 unit + 6 integration + 6 widget targets, CTest, offscreen; voice, settings, identity, and gateway heartbeat regressions covered |
+| Tests | 13 unit + 6 integration + 7 widget targets, CTest, offscreen; token refresh, live community, member pane, community dialog, voice, settings, identity, and gateway heartbeat regressions covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C14 complete; heartbeat and bookmark fixes merged |
-| Next | 0.1.0 human tag |
+| Current chunk | C15 implemented; live smoke pending |
+| Next | C15 live smoke, then 0.1.0 human tag |
 
 ## Chunk status
 
@@ -673,8 +749,34 @@ ctest --test-dir build/voice --output-on-failure
 | C12 Settings, notifications, bookmarks | complete | `bbcb480` |
 | C13 Performance, polish, packaging | complete | `1bf9086` |
 | C14 Client guide and release readiness | complete | `6204141` |
+| C15 Session continuity and community management | implemented; live smoke pending | C15 commits |
 
 ## Session log (newest first)
+
+### 2026-12-11 — C15 session continuity and community management
+- Added single-flight token refresh one minute before expiry, one retry after
+  `401 token_expired`, secure-store persistence of the rotated pair, and
+  refresh + re-identify after a gateway auth rejection.
+- Applied `member.add`, `member.update`, `member.remove`, `role.create`,
+  `role.update`, `role.delete`, and `presence.update` to the live community and
+  cache. Presence is ephemeral and is never written to SQLite.
+- Added `MemberListModel` and a right-edge member pane with owner/online/offline
+  groups, role colors, and voice status; toggled from the View menu, the
+  toolbar, and `Ctrl/Cmd+Shift+M`. Mute moved to `Ctrl/Cmd+Shift+U`. Visibility
+  and width persist in `QSettings`.
+- Made voice joins refresh a stale community, retry `401`, and attach or detach
+  the microphone track when `SPEAK` changes. Participant names resolve from the
+  member directory, not raw user IDs.
+- Added room, channel, and role REST create/update/delete with local permission
+  gating and the Rooms/Channels/Roles community dialog. The nest remains
+  authoritative.
+- Added `test_member_list_model`, `test_community_dialog`, session token and
+  community dispatch/CRUD tests, and a main-window member-pane test. Refreshed
+  all screenshot baselines.
+- `make check` and `make voice-check` pass 26/26 tests. `make docs-check` passes
+  with 40 Markdown files and 88 links.
+- Live smoke against the deployed nest is still pending; see the hand-off for
+  the exact steps.
 
 ### 2026-12-11 — Windows release package runtime DLLs
 - Fixed `scripts/package.sh` to copy `build-release/*.dll` into the Windows

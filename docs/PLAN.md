@@ -1,7 +1,7 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C14 complete; 0.1.0 is ready for a human tag
-Updated: 2026-12-10
+Status: C01–C14 complete; C15 in progress; 0.1.0 is ready for a human tag
+Updated: 2026-12-11
 Repository: `huginn-client`
 
 ## 1. Vision
@@ -353,6 +353,7 @@ ADR 0009 records the maintenance rule.
 | C12 Settings, notifications, bookmarks | complete | `plans/12-settings.md` |
 | C13 Performance, polish, packaging | complete | `plans/13-release.md` |
 | C14 Client guide and release readiness | complete | `plans/14-guide.md` |
+| C15 Session continuity and community management | in progress | `plans/15-session-continuity.md` |
 
 Each chunk has 3–5 tasks and must fit in one session. Only the current chunk
 file exists; later files are materialized from this index by their sessions.

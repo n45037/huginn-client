@@ -385,6 +385,15 @@ client. One expired challenge is retried; persistent expiry is surfaced as an
 error. Tokens are kept in the same secure store as the identity seed and are
 never written to SQLite or logs.
 
+The reference client refreshes ahead of `access_expires_at` (one minute before
+expiry) instead of waiting for a rejected request. Refreshes are single-flight:
+concurrent callers wait on one request, and a `401 token_expired` on any REST
+call triggers one refresh and one retry of the original request. The rotated
+pair is persisted to the secure store through a `tokensRefreshed` signal, so a
+restart continues with the new refresh token. A gateway `4002` close or auth
+rejection refreshes the pair and starts a fresh connection with the new access
+token; the old socket is never re-identified.
+
 **Common mistakes.**
 
 - Reusing a challenge for both verify and register.
@@ -676,6 +685,23 @@ Apply `room.create`, `room.update`, `room.delete`, `channel.create`,
 the room and all of its channels. Refresh or refetch when an event references an
 unknown room or channel; do not invent local structure. `member.remove` is
 defined but has no server producer yet.
+
+**Roles.** `GET /api/v1/nest/roles` returns roles ordered by descending
+position. A member with `MANAGE_ROLES` or `ADMINISTRATOR` can also manage them:
+
+- `POST /api/v1/nest/roles` with `{name, color?, permissions?, position?,
+  hoist?, mentionable?}`.
+- `PATCH /api/v1/nest/roles/{role_id}` with at least one mutable field;
+  `color: null` clears it and omitting a field leaves it unchanged.
+- `DELETE /api/v1/nest/roles/{role_id}`; `204` on success.
+
+`color` is a `#RRGGBB` hex triplet or null, `permissions` is the decimal
+bitfield string, and `position` is 0–1000. The default `@everyone` role cannot
+be renamed, moved below other roles, or deleted; a delete attempt returns
+`409 conflict`. Role hierarchy constrains every change, so the nest may reject a
+request the client thought was allowed. Apply `role.create`, `role.update`, and
+`role.delete` to the role list; on `role.delete`, remove the role ID from every
+cached member. Never invent a role ID or optimistically assign one.
 
 **Common mistakes.**
 
@@ -979,6 +1005,16 @@ interfaces. `src/core/session` owns the REST lifecycle, self mute/deafen,
 transmission mode, the `voice.state`/`voice.speaking` roster, and the bridge to
 the gateway. The archived GPUI client is not a normative reference.
 
+A join first makes sure the member directory and roles are current; a stale
+cache must not decide `SPEAK` for the whole session. The peer implements
+`setCanSpeak` by attaching or detaching the microphone track and re-offering
+when the effective permission changes. `member.*`, `role.*`, and
+`presence.update` are applied to the cached community, and every community
+change re-evaluates `SPEAK`, so a member whose role gains or loses `SPEAK` does
+not need to leave and rejoin. The mic track is published only while the local
+resolution says `SPEAK`; the nest and SFU remain authoritative and may reject a
+track anyway.
+
 ## 13. Permissions and UI gating
 
 **The nest is authoritative.** A client-side permission check is a convenience;
@@ -1004,12 +1040,17 @@ messages or events.
 
 **What the reference client does.** It renders role IDs, names, colors, and
 positions, preserves the opaque `permissions` string, and mirrors role labels
-on members. It gates voice and video surfaces on the effective discovery
-feature flags and on the presence of a common codec, not on a computed
-permission set. It does not yet resolve effective permissions for message,
-moderation, or channel-management controls; the nest rejects an unauthorized
-action with `403 forbidden` or hides the resource with `404`, and the UI shows
-that error. Role color and presence are presentation data, never authorization.
+on members. It resolves the owner bypass, `ADMINISTRATOR`, `SPEAK`,
+`MANAGE_CHANNELS`, and `MANAGE_ROLES` locally by OR-ing the default and assigned
+roles, and uses that resolution only to enable or disable local controls and the
+microphone track. The member pane groups the owner, online members, and offline
+members, colors names by the highest positioned assigned role, and shows the
+voice channel and mute state. The community dialog exposes room, channel, and
+role management when the local resolution allows it. Every `member.*`, `role.*`,
+or channel event re-evaluates the controls; the UI never trusts a cached
+permission set after an event. The nest still rejects an unauthorized action
+with `403 forbidden` or hides the resource with `404`, and the UI shows that
+error. Role color and presence are presentation data, never authorization.
 
 **Recommended third-party behavior.** Resolve the same rules locally if the UI
 needs to hide disabled controls, explain why an action is unavailable, or avoid
