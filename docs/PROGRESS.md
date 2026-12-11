@@ -1,24 +1,41 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (C14 guide and release readiness complete)
+Updated: 2026-12-11 by OpenCode (post-C14 heartbeat reconnect fix)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — C14 client guide and release readiness: the
+- **Last session:** 2026-12-11 — post-C14 gateway heartbeat fix: the client now
+  answers every server `HEARTBEAT` with the durable acknowledged sequence and
+  paces client heartbeat frames at least one second apart. An idle connection
+  no longer gets closed with `4008`/`4009` and reconnected.
+- **Previous session:** 2026-12-11 — C14 client guide and release readiness: the
   guide and implementation map now describe the C++/Qt client, ADR 0009 is
   accepted, and the 0.1.0 checklist is complete.
 - **Current chunk:** C14 — Client guide and release readiness. **Status:
-  complete. This is the last planned chunk.**
+  complete. This is the last planned chunk.** The heartbeat fix is a post-C14
+  bug fix, not a new chunk.
 - **Exact next task:** no implementation chunk remains. Review the tree, then
   create and push `v0.1.0` as a human release action; the tag workflow drafts
   the release. Do not tag from an unattended session.
 - **Next:** 0.1.0 release review and tag.
+- **Heartbeat fix:** `GatewayClient` now answers every server `HEARTBEAT`,
+  including when `last_seq` has not advanced. The ack carries
+  `acknowledgedSequence_`, not `lastSequence_`, and the client never sends two
+  `HEARTBEAT` frames less than one second apart. This fixes the idle 40-second
+  disconnect/reconnect cycle and the burst `4009` path. Three gateway tests
+  cover the idle ack, unpersisted dispatch, and ack pacing.
+- **Live smoke:** a throwaway identity connected the real `GatewayClient` to the
+  disposable `huginn-test` nest at `http://localhost:8080`, stayed idle for 95
+  seconds, and reported one `online` transition and zero reconnects. The nest
+  with default `30s`/`10s` heartbeat policy logged exactly one `/gateway/v1`
+  connection (`101`) for the run.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (113 source files), layers, and clang-format pass.
   - `make test`: 24 of 24 Qt Test targets pass, including the chat model,
     tree model, nest API, store, session, gateway, discovery, auth, flock,
     identity, vault, preferences, onboarding, connect, settings, bookmarks,
-    voice audio, and widget tests.
+    voice audio, and widget tests. `test_gateway` includes the new heartbeat
+    regressions.
   - `make docs-check`: 39 Markdown files, 87 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 111 ms over five runs (dev Debug, offscreen);
@@ -602,7 +619,7 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C14 complete, origin on GitHub |
+| Git repository | `main`, C14 complete + heartbeat fix, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
@@ -612,10 +629,10 @@ ctest --test-dir build/voice --output-on-failure
 | Voice | REST lifecycle, polite libwebrtc peer, audio controls, per-channel roster, device selection, voice UI |
 | UI | themed shell, onboarding, identity, connect, voice strip and audio dialog |
 | Performance | shell first frame 111 ms Debug / 110 ms release; packaged archive 33 MB |
-| Tests | 12 unit + 6 integration + 6 widget targets, CTest, offscreen; voice, settings, and identity covered |
+| Tests | 12 unit + 6 integration + 6 widget targets, CTest, offscreen; voice, settings, identity, and gateway heartbeat regressions covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C14 complete |
+| Current chunk | C14 complete; heartbeat fix merged |
 | Next | 0.1.0 human tag |
 
 ## Chunk status
@@ -639,6 +656,25 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | complete | `6204141` |
 
 ## Session log (newest first)
+
+### 2026-12-11 — Gateway idle-heartbeat reconnect fix
+- Fixed `GatewayClient` to answer every server `HEARTBEAT` with
+  `ack_seq = acknowledgedSequence_`, even when the sequence has not advanced.
+  The previous code only acked when `lastSequence_ > acknowledgedSequence_`, so
+  an idle session never replied and the nest closed with `4008` after one
+  interval plus timeout.
+- Removed the `ackSeq = lastSequence_` assignment from the sender, so a dispatch
+  that was emitted but not persisted cannot be acknowledged.
+- Added `scheduleAck` pacing and a monotonic `QElapsedTimer`: client
+  `HEARTBEAT` frames are now at least one second apart, avoiding the nest's
+  `4009` heartbeat rate-limit close.
+- Added `test_gateway` regressions for idle heartbeat acknowledgement,
+  unpersisted dispatch, and one-second ack pacing. `make check` is green with
+  24/24 targets; `make docs-check` is green.
+- Live smoke: a temporary harness using the real `GatewayClient` and a
+  throwaway identity stayed online for 95 seconds against the disposable
+  `huginn-test` nest, with one gateway connection and zero reconnects. The
+  harness was not committed.
 
 ### 2026-12-11 — C14 guide and release readiness complete
 - Rewrote the C++/Qt reference-implementation notes and the section 19 map;

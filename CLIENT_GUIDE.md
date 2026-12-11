@@ -498,10 +498,13 @@ frame; binary frames are not used in v1.
    token and expiry, `resumed`, and the current `last_seq`. Do not process any
    `DISPATCH` before `READY`.
 
-**Heartbeats.** The gateway sends `HEARTBEAT` with the latest sequence. The
-client answers with `ack_seq`, the highest sequence it has processed, within
-`heartbeat_timeout_ms`. Acknowledgements must never move backwards. A client
-may also send a heartbeat acknowledgement at any time, at most once per second.
+**Heartbeats.** The gateway sends `HEARTBEAT` with the latest sequence. Answer
+every heartbeat with `ack_seq`, the highest sequence you have processed, within
+`heartbeat_timeout_ms` — including when that sequence has not changed since the
+previous heartbeat. A quiet connection that does not answer is closed with
+`4008`. Acknowledgements must never move backwards. A client may also send a
+heartbeat acknowledgement at any time, but no more than once per second; pace
+client `HEARTBEAT` frames so two of them are never less than one second apart.
 Acknowledge only after the event is processed or persisted — the acknowledgement
 defines the resume point. Treat one heartbeat interval plus one timeout without
 any server frame as a dead connection and reconnect with resume.

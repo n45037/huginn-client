@@ -30,6 +30,8 @@ namespace {
 
 constexpr int kHelloTimeoutMs = 5000;
 constexpr int kReadyTimeoutMs = 10000;
+constexpr int kMinimumAckSpacingMs = 1000;
+constexpr int kAckDebounceMs = 500;
 constexpr int kMinimumBackoffMs = 1000;
 constexpr int kMaximumBackoffMs = 60000;
 constexpr qint64 kDefaultMaxPayload = 1024 * 1024;
@@ -69,7 +71,9 @@ GatewayClient::GatewayClient(QObject* parent)
     helloTimeout_->setSingleShot(true);
     readyTimeout_->setSingleShot(true);
     ackTimer_->setSingleShot(true);
+    ackTimer_->setTimerType(Qt::PreciseTimer);
     reconnectTimer_->setSingleShot(true);
+    ackClock_.start();
 
     connect(socket_, &QWebSocket::connected, this,
             [this] { helloTimeout_->start(kHelloTimeoutMs); });
@@ -82,6 +86,7 @@ GatewayClient::GatewayClient(QObject* parent)
         helloTimeout_->stop();
         readyTimeout_->stop();
         ackTimer_->stop();
+        lastAckSentAtMs_ = -1;
 
         if (stopping_) {
             setState(model::ConnectionState::Disconnected);
@@ -158,10 +163,7 @@ GatewayClient::GatewayClient(QObject* parent)
         }
     });
     connect(reconnectTimer_, &QTimer::timeout, this, [this] { attemptConnect(); });
-    connect(ackTimer_, &QTimer::timeout, this, [this] {
-        ackScheduled_ = false;
-        sendHeartbeatAck();
-    });
+    connect(ackTimer_, &QTimer::timeout, this, [this] { sendHeartbeatAck(); });
 }
 
 GatewayClient::~GatewayClient() {
@@ -187,8 +189,7 @@ void GatewayClient::acknowledge(qint64 sequence) {
         return;
     }
     acknowledgedSequence_ = std::min(sequence, lastSequence_);
-    ackScheduled_ = true;
-    ackTimer_->start(500);
+    scheduleAck(kAckDebounceMs);
 }
 
 void GatewayClient::start(const api::NestDiscovery& discovery, const api::AuthTokens& tokens) {
@@ -201,11 +202,14 @@ void GatewayClient::start(const api::NestDiscovery& discovery, const api::AuthTo
     lastSequence_ = 0;
     expectedSequence_ = 1;
     acknowledgedSequence_ = 0;
+    lastAckSentAtMs_ = -1;
     backoffMs_ = kMinimumBackoffMs;
     started_ = true;
     stopping_ = false;
     ready_ = false;
     reconnectTimer_->stop();
+    ackTimer_->stop();
+    ackClock_.restart();
 
     QString reason;
     if (!allowedGatewayUrl(discovery_.gatewayUrl, &reason)) {
@@ -225,6 +229,7 @@ void GatewayClient::stop() {
     helloTimeout_->stop();
     readyTimeout_->stop();
     ackTimer_->stop();
+    lastAckSentAtMs_ = -1;
     socket_->close(QWebSocketProtocol::CloseCodeNormal, QString());
     setState(model::ConnectionState::Disconnected);
 }
@@ -358,6 +363,9 @@ void GatewayClient::handleReady(const QJsonObject& data) {
     lastSequence_ = lastSequence;
     expectedSequence_ = lastSequence + 1;
     acknowledgedSequence_ = lastSequence;
+    lastAckSentAtMs_ = -1;
+    ackTimer_->stop();
+    ackClock_.restart();
     resumeToken_ = resumeToken;
     heartbeatIntervalMs_ = data.value(QStringLiteral("heartbeat_interval_ms")).toInt();
     heartbeatTimeoutMs_ = data.value(QStringLiteral("heartbeat_timeout_ms")).toInt();
@@ -373,10 +381,9 @@ void GatewayClient::handleHeartbeat(const QJsonObject& data) {
     if (!data.contains(QStringLiteral("seq"))) {
         return;
     }
-    if (lastSequence_ > acknowledgedSequence_) {
-        ackScheduled_ = true;
-        ackTimer_->start(500);
-    }
+    // The gateway waits for an acknowledgement after every heartbeat, even
+    // when the sequence has not advanced. A quiet connection must still answer.
+    scheduleAck(0);
 }
 
 void GatewayClient::handleDispatch(const QJsonObject& document) {
@@ -403,9 +410,8 @@ void GatewayClient::handleDispatch(const QJsonObject& document) {
     lastSequence_ = sequence;
     expectedSequence_ = sequence + 1;
     emit dispatch(sequence, event, body.value(QStringLiteral("data")).toObject());
-    if (autoAck_ && lastSequence_ > acknowledgedSequence_) {
-        ackScheduled_ = true;
-        ackTimer_->start(500);
+    if (autoAck_) {
+        acknowledge(sequence);
     }
 }
 
@@ -424,18 +430,42 @@ void GatewayClient::sendVoiceSignal(const QJsonObject& data) {
         QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));
 }
 
+void GatewayClient::scheduleAck(int minimumDelayMs) {
+    if (!ready_) {
+        return;
+    }
+    qint64 delay = std::max(0, minimumDelayMs);
+    if (lastAckSentAtMs_ >= 0) {
+        const qint64 sinceLastAck = ackClock_.elapsed() - lastAckSentAtMs_;
+        if (sinceLastAck < kMinimumAckSpacingMs) {
+            delay = std::max<qint64>(delay, kMinimumAckSpacingMs - sinceLastAck);
+        }
+    }
+    if (ackTimer_->isActive() && ackTimer_->remainingTime() <= delay) {
+        return;
+    }
+    ackTimer_->start(static_cast<int>(delay));
+}
+
 void GatewayClient::sendHeartbeatAck() {
     if (!ready_ || socket_->state() != QAbstractSocket::ConnectedState) {
         return;
     }
+    const qint64 sinceLastAck = ackClock_.elapsed() - lastAckSentAtMs_;
+    if (lastAckSentAtMs_ >= 0 && sinceLastAck < kMinimumAckSpacingMs) {
+        scheduleAck(static_cast<int>(kMinimumAckSpacingMs - sinceLastAck));
+        return;
+    }
     QJsonObject heartbeat;
-    heartbeat[QStringLiteral("ack_seq")] = lastSequence_;
+    heartbeat[QStringLiteral("ack_seq")] = acknowledgedSequence_;
     QJsonObject envelope;
     envelope[QStringLiteral("op")] = QStringLiteral("HEARTBEAT");
     envelope[QStringLiteral("d")] = heartbeat;
-    socket_->sendTextMessage(
+    const qint64 written = socket_->sendTextMessage(
         QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));
-    acknowledgedSequence_ = lastSequence_;
+    if (written >= 0) {
+        lastAckSentAtMs_ = ackClock_.elapsed();
+    }
 }
 
 void GatewayClient::failAndClose(int code, const QString& reason) {

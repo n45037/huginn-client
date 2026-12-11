@@ -16,6 +16,7 @@
 
 #include "core/gateway/gateway_client.h"
 
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -77,9 +78,19 @@ QJsonObject dispatch(qint64 sequence, const QString& event, const QJsonObject& d
     return envelope;
 }
 
+QJsonObject heartbeatMessage(qint64 sequence) {
+    QJsonObject data;
+    data[QStringLiteral("seq")] = sequence;
+    QJsonObject envelope;
+    envelope[QStringLiteral("op")] = QStringLiteral("HEARTBEAT");
+    envelope[QStringLiteral("d")] = data;
+    return envelope;
+}
+
 class FakeGateway final : public QObject {
 public:
     FakeGateway() {
+        ackClock_.start();
         server_.listen(QHostAddress::LocalHost, 0);
         connect(&server_, &QWebSocketServer::newConnection, this, [this] {
             socket_ = server_.nextPendingConnection();
@@ -104,6 +115,8 @@ public:
                                   .toObject()
                                   .value(QStringLiteral("ack_seq"))
                                   .toInteger(-1);
+                    ackValues.append(lastAck);
+                    ackTimes.append(ackClock_.elapsed());
                 }
             });
             if (autoHello_) {
@@ -136,6 +149,9 @@ public:
     QWebSocket* socket_ = nullptr;
     QList<QJsonObject> identifies;
     QList<QJsonObject> voiceSignals;
+    QList<qint64> ackValues;
+    QList<qint64> ackTimes;
+    QElapsedTimer ackClock_;
     qint64 lastAck = -1;
     int connections = 0;
     bool autoReady_ = true;
@@ -174,6 +190,9 @@ class GatewayTest final : public QObject {
 
 private slots:
     void handshakeAndDispatch();
+    void idleHeartbeatIsAcknowledged();
+    void unpersistedDispatchIsNotAcknowledged();
+    void acksArePacedAtLeastOneSecondApart();
     void sequenceGapReconnects();
     void authFailureStopsReconnect();
     void resumeTokenIsSentAfterDrop();
@@ -208,6 +227,55 @@ void GatewayTest::handshakeAndDispatch() {
     heartbeat[QStringLiteral("d")] = QJsonObject{{QStringLiteral("seq"), 2}};
     gateway.send(heartbeat);
     QTRY_COMPARE_WITH_TIMEOUT(gateway.lastAck, 2, 5000);
+}
+
+void GatewayTest::idleHeartbeatIsAcknowledged() {
+    FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    huginn::gateway::GatewayClient client;
+    client.start(makeDiscovery(gateway.url()), makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 5000);
+
+    gateway.send(heartbeatMessage(0));
+    QTRY_COMPARE_WITH_TIMEOUT(gateway.lastAck, qint64(0), 5000);
+}
+
+void GatewayTest::unpersistedDispatchIsNotAcknowledged() {
+    FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    huginn::gateway::GatewayClient client;
+    client.setAutoAck(false);
+    QSignalSpy dispatchSpy(&client, &huginn::gateway::GatewayClient::dispatch);
+    client.start(makeDiscovery(gateway.url()), makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 5000);
+
+    gateway.send(dispatch(1, QStringLiteral("message.create"), QJsonObject()));
+    QTRY_COMPARE_WITH_TIMEOUT(dispatchSpy.size(), 1, 5000);
+    QTest::qWait(700);
+    QCOMPARE(gateway.lastAck, qint64(-1));
+
+    gateway.send(heartbeatMessage(1));
+    QTRY_COMPARE_WITH_TIMEOUT(gateway.lastAck, qint64(0), 5000);
+}
+
+void GatewayTest::acksArePacedAtLeastOneSecondApart() {
+    FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    huginn::gateway::GatewayClient client;
+    client.start(makeDiscovery(gateway.url()), makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 5000);
+
+    gateway.send(dispatch(1, QStringLiteral("message.create"), QJsonObject()));
+    QTRY_COMPARE_WITH_TIMEOUT(gateway.lastAck, qint64(1), 5000);
+    QCOMPARE(gateway.ackTimes.size(), 1);
+    const qint64 firstAck = gateway.ackTimes.at(0);
+
+    gateway.send(dispatch(2, QStringLiteral("message.create"), QJsonObject()));
+    QTRY_COMPARE_WITH_TIMEOUT(gateway.lastAck, qint64(2), 5000);
+    QCOMPARE(gateway.ackTimes.size(), 2);
+    const qint64 spacing = gateway.ackTimes.at(1) - firstAck;
+    QVERIFY2(spacing >= 950,
+             qPrintable(QStringLiteral("heartbeat acks were %1 ms apart").arg(spacing)));
 }
 
 void GatewayTest::sequenceGapReconnects() {

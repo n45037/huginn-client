@@ -20,6 +20,7 @@
 #include "core/api/discovery.h"
 #include "model/shell_state.h"
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -80,6 +81,7 @@ private:
     void handleReady(const QJsonObject& data);
     void handleHeartbeat(const QJsonObject& data);
     void handleDispatch(const QJsonObject& document);
+    void scheduleAck(int minimumDelayMs);
     void sendHeartbeatAck();
     void failAndClose(int code, const QString& reason);
 
@@ -88,6 +90,7 @@ private:
     QTimer* readyTimeout_ = nullptr;
     QTimer* ackTimer_ = nullptr;
     QTimer* reconnectTimer_ = nullptr;
+    QElapsedTimer ackClock_;
 
     api::NestDiscovery discovery_;
     api::AuthTokens tokens_;
@@ -99,6 +102,7 @@ private:
     qint64 lastSequence_ = 0;
     qint64 expectedSequence_ = 1;
     qint64 acknowledgedSequence_ = 0;
+    qint64 lastAckSentAtMs_ = -1;
     int heartbeatIntervalMs_ = 0;
     int heartbeatTimeoutMs_ = 0;
     qint64 maxPayloadBytes_ = 1024 * 1024;
@@ -106,7 +110,6 @@ private:
     bool started_ = false;
     bool stopping_ = false;
     bool ready_ = false;
-    bool ackScheduled_ = false;
     bool autoAck_ = true;
     model::ConnectionState state_ = model::ConnectionState::Disconnected;
 };
