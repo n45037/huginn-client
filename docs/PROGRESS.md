@@ -45,6 +45,11 @@ Updated: 2026-12-11 by OpenCode (C14 guide and release readiness complete)
   - `libwebrtc.a`: 15 MB release, 449 MB debug. Installed debug+release manifest
     tree: 640 MB.
   - `huginn-client` with voice: 76 MB debug; 23 MB release, 19 MB stripped.
+- **Final CI:** run
+  [48768583906](https://github.com/n45037/huginn-client/actions/runs/48768583906)
+  is green on macOS, Linux, and Windows, plus documentation and the protocol
+  contract, for the C13/C14 tree. The voice-spike job remains manual and was
+  skipped; the voice build is green locally (24/24).
 - **C11 CI:** run
   [48757045970](https://github.com/n45037/huginn-client/actions/runs/48757045970)
   is green on macOS, Linux, and Windows, plus documentation and the protocol
@@ -597,7 +602,7 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C13 complete, origin on GitHub |
+| Git repository | `main`, C14 complete, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
