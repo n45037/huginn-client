@@ -47,6 +47,7 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
   - **Voice.** `joinVoice` refreshes a stale community before the first peer, the
     join retries `401` once, and `VoiceEngine::setCanSpeak` attaches or detaches
     the microphone track and re-offers when the effective `SPEAK` changes.
+    `SPEAK` is fail-closed while the member snapshot is unknown, and
     `channel_tree_model` resolves participant names from the member directory
     instead of showing raw user IDs.
   - **Management.** `CommunityDialog` has Rooms, Channels, and Roles tabs.
@@ -55,6 +56,8 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
     only when the local owner/`ADMINISTRATOR`/`MANAGE_CHANNELS`/`MANAGE_ROLES`
     resolution allows it; the nest still authorizes every mutation. Role CRUD is
     now documented in `CLIENT_GUIDE.md` section 8.
+  - **Status bar.** The online count now comes from the loaded member directory
+    and refreshes on presence changes instead of staying at zero.
   - **Tests.** Added `test_member_list_model`, `test_community_dialog`, session
     coverage for token refresh/re-identify, member/role/presence dispatch, CRUD
     request bodies and permission denial, and a main-window member-pane test.

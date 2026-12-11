@@ -12,27 +12,27 @@ baselines; C13 polishes. It follows TeamSpeak 3's layout, not Discord's.
   otherwise fixed; there are no floating docks in the first release.
 
 ```text
-+--------------------------------------------------------------------------+
-| Huginn  Connection  Nest  Tools  Help                                     |
-+--------------------------------------------------------------------------+
-| [Connect] [Bookmarks] | [Nest name v] | [Mute mic] [Deafen] | [Settings]   |
-+----------------------+---------------------------------------------------+
-| Nest name            | Server | Channel | # general | # off-topic |       |
-|   Room               +---------------------------------------------------+
-|     # channel        | [12:04] Ada: message text continues here and      |
-|       topic text     |         wraps under the text, not the name        |
-|     > voice channel  | [12:05] Ben: another message                      |
-|         Ada  (mic)   |                                                   |
-|         Ben  (muted) |                                                   |
-|                      |                                                   |
-|   Another room       +---------------------------------------------------+
-|     # channel   (3)  | Ada is typing...                                  |
-+----------------------+---------------------------------------------------+
-| Voice: Lounge (2)    | Type a message...                       [Send]    |
-| [mic] [headphones]   |                                                   |
-+----------------------+---------------------------------------------------+
-| * Connected  Ada on Nest name        12 online   43 ms   Huginn 0.1.0    |
-+--------------------------------------------------------------------------+
++------------------------------------------------------------------------------+
+| Huginn  Connection  Nest  Tools  Help                                        |
++------------------------------------------------------------------------------+
+| [Connect] [Bookmarks] [Members] | [Nest name v] | [Mute] [Deafen] | [Settings]|
++----------------------+---------------------------------------+---------------+
+| Nest name            | Server | Channel | # general | # off  | Members       |
+|   Room               +---------------------------------------+  OWNER        |
+|     # channel        | [12:04] Ada: message text continues   |   Zoe         |
+|       topic text     |         wraps under the text, not the |  ONLINE       |
+|     > voice channel  | [12:05] Ben: another message          |   ● Ada       |
+|         Ada  (mic)   |                                       |   ● Ben       |
+|         Ben  (muted) |                                       |  OFFLINE      |
+|                      |                                       |   ○ Cy        |
+|   Another room       +---------------------------------------+               |
+|     # channel   (3)  | Ada is typing...                      |               |
++----------------------+---------------------------------------+---------------+
+| Voice: Lounge (2)    | Type a message...            [Send]   |               |
+| [mic] [headphones]   |                                       |               |
++----------------------+---------------------------------------+---------------+
+| * Connected  Ada on Nest name       2 online   43 ms   Huginn 0.1.0         |
++------------------------------------------------------------------------------+
 ```
 
 When no nest is connected, the tree shows only the Connect prompt, the right
@@ -42,9 +42,10 @@ pane shows a welcome page, and the composer and voice controls are disabled.
 
 | Region | Behavior |
 |---|---|
-| Menu bar | Huginn (About, Settings, Quit), Connection (Connect, Disconnect, Bookmarks), Nest (saved nests), Tools (Identity, Audio settings, Open data folder), Help (Shortcuts, Report an issue). On macOS the first menu is the application menu. |
-| Toolbar | Large icons with labels below: Connect, Bookmarks, the current nest, microphone mute, deafen, Settings. Bookmarks opens saved nests; Settings opens the settings dialog with Appearance, Notifications, Voice, Identity, and About. Disabled controls explain why in a tooltip. |
+| Menu bar | Huginn (About, Settings, Quit), Connection (Connect, Disconnect, Bookmarks), Nest (saved nests, Manage community), Tools (Identity, Audio settings, Open data folder), Help (Shortcuts, Report an issue). On macOS the first menu is the application menu. |
+| Toolbar | Large icons with labels below: Connect, Bookmarks, the member list toggle, the current nest, microphone mute, deafen, Settings. Bookmarks opens saved nests; the member list toggle folds the right pane; Settings opens the settings dialog with Appearance, Notifications, Voice, Identity, and About. Disabled controls explain why in a tooltip. |
 | Channel tree | Rooms in bold with an expander. Text channels with a `#` icon, voice channels with a speaker icon, unknown types with a generic icon. The topic is a second gray line, elided. Voice participants are nested rows under their channel. Unread counts sit at the right of text channels and turn bold on a mention. The selected row has a blue highlight. A single click on a voice channel joins it. |
+| Member list | The third pane at the right edge, opposite the channel tree. Group headers for Owner, Online (online, idle, dnd), and Offline; member names use the highest positioned assigned role color. Voice members show their channel and mute or deafen state, and speaking is rendered by the delegate. The pane can be folded from the View menu, the toolbar toggle, or Ctrl/Cmd+Shift+M, and remembers its visibility and width. |
 | Tabs | A Server tab, a Channel tab, then one tab per open text channel. Tabs are closable except the first two. An inactive tab with new messages shows a bold title and a count. |
 | Voice strip | Below the tree. Shows the connected voice channel and participant count, with microphone mute, deafen, a push-to-talk button in that mode, a local level meter, and leave. |
 | Composer | Bottom right. An editor that grows to eight lines, a typing line above it, and a Send button. |
@@ -115,6 +116,38 @@ Each message is one row:
   Connection menu. Push-to-talk is held with Ctrl/Cmd+Space or the Talk button.
 - A context menu offers Copy name, Mark as read, and Show info.
 
+## Member list
+
+- Owner rows first, then online members (online, idle, and dnd), then offline
+  and unknown presence. Empty groups are omitted.
+- Group headers are uppercase and bold in the delegate; member names use the
+  highest positioned assigned role color. The default role color applies when
+  no assigned role has a color.
+- A member in voice shows `● Name · Channel` (or `◐`/`○` for idle/offline),
+  with a `(muted)` or `(deafened)` suffix. The speaking and mute state come
+  from `voice.state`; the nest remains authoritative.
+- `presence.update` refreshes the rows without a restart. Presence is ephemeral
+  and is not cached; a full resync defaults members without an event to
+  offline until the nest resends presence.
+- The pane remembers visibility and width across restarts. It never blocks
+  joining voice when collapsed.
+
+## Community management
+
+- Nest → Manage community is enabled only when the local owner,
+  `ADMINISTRATOR`, `MANAGE_CHANNELS`, or `MANAGE_ROLES` resolution allows the
+  corresponding tab. The nest still authorizes every request.
+- Rooms: create, rename, reposition, and delete. Deleting a room also removes
+  its channels, matching the server.
+- Channels: create, rename, retype, reposition, and delete. Types are `text`,
+  `voice`, `video`, or a custom value; fields are name, topic, position, NSFW,
+  and slowmode.
+- Roles: create, rename, recolor, change permissions, reposition, and delete.
+  The default `@everyone` role cannot be renamed or deleted; its save and delete
+  buttons are disabled locally.
+- A server error is shown in the status bar and never leaves optimistic local
+  state behind: the dialog waits for the authoritative event or response.
+
 ## Settings and bookmarks
 
 - Appearance switches between the dark and light palettes immediately and
@@ -156,8 +189,9 @@ states. Required messages:
 | Connect | Ctrl+O | Cmd+O |
 | Disconnect | Ctrl+D | Cmd+D |
 | Settings | Ctrl+, | Cmd+, |
-| Toggle microphone mute | Ctrl+Shift+M | Cmd+Shift+M |
+| Toggle microphone mute | Ctrl+Shift+U | Cmd+Shift+U |
 | Toggle deafen | Ctrl+Shift+D | Cmd+Shift+D |
+| Toggle the member list | Ctrl+Shift+M | Cmd+Shift+M |
 | Next and previous chat tab | Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Focus the composer | Ctrl+T | Cmd+T |
 | Leave voice | Ctrl+Shift+L | Cmd+Shift+L |

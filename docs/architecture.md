@@ -305,6 +305,13 @@ outbox. Voice join/leave and `VOICE_SIGNAL` transport are wired; the WebRTC medi
 peer and audio controls remain in C10. `HUGINN_VOICE=ON` proves the media
 stack. The thread move follows ADR 0011.
 
+C15 adds `src/model/member_list_model.*` (owner/online/offline groups, role
+colors, voice status), `src/ui/dialogs/community_dialog.*` (rooms, channels,
+roles), and `src/ui/tree/member_list_delegate.*`. The session controller also
+owns proactive token refresh, live `member.*`/`role.*`/`presence.update`
+application, full-sync cache pruning, and the room/channel/role mutation
+intents. The member pane is a third splitter pane owned by `MainWindow`.
+
 ## Cross-repo contracts
 
 - Protocol changes start in `huginn-protocol`, then land in nest, flock, and
