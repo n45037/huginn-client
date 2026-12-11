@@ -636,7 +636,11 @@ the gateway is online.
 on its thread, does every read and write there, and returns results to the
 widgets through queued signals. A channel load emits cached history first, then
 refreshes from REST. Drafts, read states, and the outbox are local convenience
-data, not protocol state.
+data, not protocol state. A full community fetch is authoritative: the client
+upserts every room, channel, member, and role and deletes cached rows that are
+absent from the snapshot, so a member or role removed while the client was
+offline does not survive a restart. Presence is merged into the member rows but
+never written to SQLite.
 
 **Members, roles, presence, and typing.** `GET /api/v1/nest/members` and
 `GET /api/v1/nest/roles` use bearer auth and opaque cursors; follow `page.next`
