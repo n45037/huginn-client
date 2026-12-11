@@ -217,6 +217,10 @@ void SessionController::stop() {
     outboxTimer_->stop();
     outboxBusy_ = false;
     database_.close();
+    voiceEngine_.reset();
+    devicesApplied_ = false;
+    selectedInputIndex_ = -1;
+    selectedOutputIndex_ = -1;
 }
 
 void SessionController::persistDispatch(qint64 sequence, const QString& event,
