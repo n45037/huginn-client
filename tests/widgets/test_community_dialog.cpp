@@ -87,6 +87,7 @@ private slots:
     void createsRoomChannelAndRole();
     void deletesSelectedRows();
     void protectsTheDefaultRole();
+    void preservesEditsForUnrelatedCommunityUpdates();
     void disablesManagementWithoutPermissions();
 };
 
@@ -298,6 +299,37 @@ void CommunityDialogTest::protectsTheDefaultRole() {
     roles->setCurrentRow(1);
     QVERIFY(save->isEnabled());
     QVERIFY(remove->isEnabled());
+}
+
+void CommunityDialogTest::preservesEditsForUnrelatedCommunityUpdates() {
+    huginn::ui::CommunityDialog dialog(sample(), true, true);
+    dialog.show();
+    QCoreApplication::processEvents();
+
+    auto* channels = dialog.findChild<QListWidget*>(QStringLiteral("channelList"));
+    auto* name = dialog.findChild<QLineEdit*>(QStringLiteral("channelNameEdit"));
+    QVERIFY(channels);
+    QVERIFY(name);
+    channels->setCurrentRow(1);
+    name->setText(QStringLiteral("Editing"));
+
+    auto community = sample();
+    huginn::model::CommunityMember member;
+    member.userId = QStringLiteral("usr_ada");
+    member.displayName = QStringLiteral("Ada");
+    member.presence = QStringLiteral("online");
+    community.members = {member};
+    dialog.setCommunity(community);
+    QCOMPARE(channels->currentRow(), 1);
+    QCOMPARE(name->text(), QStringLiteral("Editing"));
+
+    community.channels[1].topic = QStringLiteral("A new topic");
+    dialog.setCommunity(community);
+    QCOMPARE(channels->currentRow(), 1);
+    QCOMPARE(name->text(), QStringLiteral("Lounge"));
+    auto* topic = dialog.findChild<QLineEdit*>(QStringLiteral("channelTopicEdit"));
+    QVERIFY(topic);
+    QCOMPARE(topic->text(), QStringLiteral("A new topic"));
 }
 
 void CommunityDialogTest::disablesManagementWithoutPermissions() {

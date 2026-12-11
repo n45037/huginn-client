@@ -50,8 +50,7 @@ QLabel* makeHint(const QString& text, QWidget* parent) {
 
 CommunityDialog::CommunityDialog(const huginn::model::CommunityState& community,
                                  bool canManageChannels, bool canManageRoles, QWidget* parent)
-    : QDialog(parent), community_(community), canManageChannels_(canManageChannels),
-      canManageRoles_(canManageRoles) {
+    : QDialog(parent), canManageChannels_(canManageChannels), canManageRoles_(canManageRoles) {
     setObjectName(QStringLiteral("communityDialog"));
     setWindowTitle(tr("Community management"));
     setModal(true);
@@ -76,11 +75,40 @@ CommunityDialog::CommunityDialog(const huginn::model::CommunityState& community,
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
 
-    setCommunity(community_);
+    setCommunity(community);
 }
 
 void CommunityDialog::setCommunity(const huginn::model::CommunityState& community) {
+    const auto sameRoom = [](const auto& left, const auto& right) {
+        return left.id == right.id && left.name == right.name && left.position == right.position;
+    };
+    const auto sameChannel = [](const auto& left, const auto& right) {
+        return left.id == right.id && left.roomId == right.roomId && left.type == right.type &&
+               left.name == right.name && left.topic == right.topic &&
+               left.position == right.position && left.nsfw == right.nsfw &&
+               left.slowmodeSeconds == right.slowmodeSeconds;
+    };
+    const auto sameRole = [](const auto& left, const auto& right) {
+        return left.id == right.id && left.name == right.name && left.color == right.color &&
+               left.permissions == right.permissions && left.position == right.position &&
+               left.hoist == right.hoist && left.mentionable == right.mentionable &&
+               left.isDefault == right.isDefault;
+    };
+    const bool unchanged = community_.rooms.size() == community.rooms.size() &&
+                           std::equal(community_.rooms.cbegin(), community_.rooms.cend(),
+                                      community.rooms.cbegin(), sameRoom) &&
+                           community_.channels.size() == community.channels.size() &&
+                           std::equal(community_.channels.cbegin(), community_.channels.cend(),
+                                      community.channels.cbegin(), sameChannel) &&
+                           community_.roles.size() == community.roles.size() &&
+                           std::equal(community_.roles.cbegin(), community_.roles.cend(),
+                                      community.roles.cbegin(), sameRole);
     community_ = community;
+    if (unchanged) {
+        // Presence and member events do not change the management tabs. Do not
+        // reset a form the user is editing for an unrelated event.
+        return;
+    }
     rebuildRooms();
     rebuildChannels();
     rebuildRoles();
