@@ -248,6 +248,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
         }
         community_ = {};
         emit communityChanged(community_);
+        emitManagementPermissions();
         emit resyncRequired();
         syncCommunity();
     });
