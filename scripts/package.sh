@@ -121,6 +121,12 @@ else
     mkdir -p "$DIR"
     cp "$BINARY" "$DIR/huginn-client.exe"
     copy_docs "$DIR"
+    # vcpkg's x64-windows triplet is dynamic; CMake's applocal deployment puts
+    # those DLLs next to the build binary, so carry them into the package too.
+    for dll in "$BUILD_DIR"/*.dll; do
+        [ -f "$dll" ] || continue
+        cp "$dll" "$DIR/"
+    done
     if command -v windeployqt >/dev/null 2>&1; then
         windeployqt --release "$DIR/huginn-client.exe" || true
     else
@@ -135,7 +141,10 @@ if [ ! -f "$ARCHIVE" ]; then
     echo "package: archive was not created" >&2
     exit 1
 fi
-"$VERIFY" --version
+if ! "$VERIFY" --version; then
+    echo "package: staged binary did not start; check the runtime DLLs" >&2
+    exit 1
+fi
 CHECKSUMS="$DIST/SHA256SUMS"
 if [ -f "$CHECKSUMS" ]; then
     grep -v "  $(basename "$ARCHIVE")$" "$CHECKSUMS" > "$CHECKSUMS.tmp" || true
