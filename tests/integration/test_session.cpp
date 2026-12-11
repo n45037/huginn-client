@@ -191,6 +191,7 @@ private slots:
     void appliesCommunityEvents();
     void prunesStaleCachedCommunity();
     void refreshesTokensAndReidentifies();
+    void doesNotRefreshRevokedSessions();
     void managesCommunityWithPermissions();
 };
 
@@ -864,6 +865,39 @@ void SessionTest::refreshesTokensAndReidentifies() {
     QTRY_VERIFY_WITH_TIMEOUT(gateway.identifies.size() >= 2, 5000);
     QCOMPARE(gateway.identifies.last().value(QStringLiteral("token")).toString(),
              QStringLiteral("refreshed-access-token-000002"));
+    session.stop();
+}
+
+void SessionTest::doesNotRefreshRevokedSessions() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+
+    const QByteArray revoked =
+        R"({"error":{"code":"token_revoked","message":"The session was revoked.",)"
+        R"("details":null,"request_id":"test"}})";
+    http.routeJson("GET", "/api/v1/nest/rooms", revoked, 401);
+    int refreshCalls = 0;
+    http.route("POST", "/api/v1/auth/refresh", [&refreshCalls](const FakeHttpServer::Request&) {
+        ++refreshCalls;
+        FakeHttpServer::Response response;
+        response.body =
+            tokenPair(QStringLiteral("unexpected-access"), QStringLiteral("unexpected-refresh"));
+        return response;
+    });
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy errors(&session, &huginn::session::SessionController::errorOccurred);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty(), 5000);
+    QTest::qWait(100);
+    QCOMPARE(refreshCalls, 0);
     session.stop();
 }
 

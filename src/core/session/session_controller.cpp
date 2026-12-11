@@ -452,6 +452,11 @@ bool SessionController::retryAfterUnauthorized(const api::ApiError& error,
     if (error.status != 401) {
         return false;
     }
+    // Only an expired access token is refreshed. A revoked session or an
+    // unknown 401 must reach the user instead of burning the refresh token.
+    if (!error.code.isEmpty() && error.code != QStringLiteral("token_expired")) {
+        return false;
+    }
     refreshTokens([this, retry = std::move(retry)](bool refreshed) {
         if (refreshed) {
             retry();
