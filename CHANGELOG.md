@@ -69,6 +69,10 @@ No release has been tagged from this tree yet. The release process is in
   updates. The offscreen font-alias startup cost was removed, the shell first
   frame measures 110 ms in release, and the data-folder and settings
   placeholders are gone.
+- C14 client guide and release readiness: the reference implementation notes and
+  section 19 map now describe the C++20/Qt 6 Widgets client, non-goals are
+  explicit, ADR 0009 records guide maintenance, and the 0.1.0 release checklist
+  is complete. No release tag is created automatically.
 
 ### Changed
 

@@ -1,11 +1,11 @@
 # Huginn Client Implementation Guide
 
-> **Adoption notice (2026-12-10).** This guide was written for the retired
-> Rust/GPUI client and is now maintained by the C++/Qt client. The protocol
-> requirements in every section are unchanged and remain valid for any client.
-> The paragraphs that describe the reference implementation and the
-> implementation map in section 19 still describe the retired client until C14
-> rewrites them.
+> **Adoption notice (2026-12-11).** This guide is maintained by the C++20/Qt 6
+> Widgets reference client in this repository. The protocol requirements in
+> every section are unchanged and remain valid for any client. Implementation
+> notes and the map in section 19 describe this reference client; a third-party
+> client may use different libraries and still implement the same wire
+> behavior.
 
 Status: complete for the pinned `1.0.0-rc.2` snapshot. Identity, secure storage,
 authentication, onboarding, discovery, the gateway, chat, members, attachments,
@@ -25,7 +25,8 @@ spec, the spec wins. The vendored version is recorded in
 This guide separates:
 
 - **Protocol requirements** — wire behavior defined by `huginn-protocol`.
-- **Implementation choices** — how this reference client uses Rust and GPUI.
+- **Implementation choices** — how this reference client uses C++20 and Qt 6
+  Widgets.
 
 A third-party client may choose different libraries, but it must produce and
 accept the same wire behavior.
@@ -159,15 +160,15 @@ a flock, GIF provider, ICE server, or third-party analytics service.
 Local persistence is a cache, not a source of truth. Store only data the
 signed-in user may see, validate cached JSON before rendering it, and clear
 private caches on logout or identity change. The reference implementation's
-crate boundaries are documented in [`docs/architecture.md`](docs/architecture.md);
+module boundaries are documented in [`docs/architecture.md`](docs/architecture.md);
 the binding security rules are in [`docs/security.md`](docs/security.md).
 
 ### Reference shell and navigation
 
 The reference client keeps presentation state separate from the wire. The shell
-model (`ShellState`) owns nest/room/channel selection, layout breakpoints,
-connection status, and main-pane load state. The GPUI view only renders that
-model and emits selection callbacks; it performs no network or database I/O.
+model (`ShellState` and `CommunityState`) owns nest/room/channel selection,
+connection status, and main-pane load state. The Qt widget view only renders
+those models and emits intents; it performs no network or database I/O.
 
 - **Nest rail:** one item per remembered nest, with a selection indicator and a
   plus button that opens the add-nest screen. Remembering a nest stores only its
@@ -298,7 +299,7 @@ distinct:
 An invite is consumed only when registration succeeds, so a failed attempt may
 be retried with the same code.
 
-**Implementation choices in this client.** `huginn-api::FlockClient` validates
+**Implementation choices in this client.** `src/core/api/flock.*` validates
 flock URLs, refuses redirects, pins the advertised API origin, negotiates `v1`,
 and exposes typed search. The client stores flock URLs in
 `[discovery] flocks` (or `HUGINN_FLOCKS`, comma-separated) and persists runtime
@@ -464,11 +465,10 @@ idempotency; v1 has no general `Idempotency-Key` header.
 **Untrusted responses.** Validate status, content type, JSON shape, IDs, URL
 schemes, sizes, and pagination before caching or rendering. Do not follow
 redirects on authenticated requests, and do not send a bearer token to a URL
-that is not the connected nest origin. The reference `huginn-api` client sends a
-bounded user agent, uses a 10-second connect timeout and a 30-second request
-timeout, caps ordinary response bodies at 2 MiB, rejects oversized
-`Content-Length` values, and keeps typed error data (status, code, request ID,
-safe retry delay) without retaining response bodies or tokens. Attachment
+that is not the connected nest origin. The reference `src/core/api/http_client`
+uses Qt Network with a 15-second transfer timeout, caps ordinary response bodies
+at 1 MiB, never follows redirects, and keeps typed error data (status, code,
+request ID, safe retry delay) without retaining response bodies or tokens. Attachment
 downloads enforce the caller's advertised byte limit and stay on the nest
 origin.
 
@@ -540,17 +540,15 @@ seconds before retrying. `1001` and `1011` reconnect with backoff. A normal
 Unknown `4xxx` codes are treated as non-retryable until the client upgrades or
 re-authenticates.
 
-**Implementation choices in this client.** `huginn-api` owns the v1 frame
-types and redacted token wrapper; `huginn-gateway` owns the socket task,
-sequence gate, heartbeat watchdog, close policy, backoff, and in-memory resume
-state. The controller exposes an event channel and an acknowledgement handle to
-the app. The app refreshes an access token that expires within 60 seconds,
-rediscovers the gateway URL and negotiated version, then starts the controller
-after the shell opens. The app hands every `DISPATCH` to a Tokio chat worker;
-message create/update/delete, `messages.pruned`, member/role mutations,
-`presence.update`, and `typing.start` are processed before the sequence is
-acknowledged. Unknown events are ignored and acknowledged immediately. Resume
-state is process-local; persisting it across restarts is still pending.
+**Implementation choices in this client.** `src/core/gateway/gateway_client.*`
+owns the v1 frame types, the socket, the sequence gate, heartbeat watchdog,
+close policy, backoff, and in-memory resume state.
+`src/core/session/session_controller.*` lives on a dedicated `QThread`, receives
+every `DISPATCH`, and persists message/room/channel events before acknowledging.
+Message create/update/delete and voice roster events are applied in order;
+unknown events are ignored and acknowledged immediately. The access token is
+refreshed before it expires, and the gateway starts after the shell is shown.
+Resume state is process-local; persisting it across restarts is still pending.
 
 Ephemeral events keep their protocol meaning in the worker: `presence.update`
 is last-write-wins for that user, and `typing.start` is dropped when its
@@ -622,11 +620,11 @@ outbox entry and marks the row rejected with a safe reason; retrying the same
 request cannot succeed. Outbox entries survive a restart and are retried when
 the gateway is online.
 
-**Reference implementation choices.** The app opens the database at startup,
-does all reads and writes on blocking Tokio tasks, and feeds the GPUI shell
-through a channel. It loads up to 100 recent cached messages, then fetches the
-newest 50 from REST. Drafts and read states are local convenience data, not
-protocol state.
+**Reference implementation choices.** The session controller opens the database
+on its thread, does every read and write there, and returns results to the
+widgets through queued signals. A channel load emits cached history first, then
+refreshes from REST. Drafts, read states, and the outbox are local convenience
+data, not protocol state.
 
 **Members, roles, presence, and typing.** `GET /api/v1/nest/members` and
 `GET /api/v1/nest/roles` use bearer auth and opaque cursors; follow `page.next`
@@ -682,7 +680,7 @@ defined but has no server producer yet.
 - Reusing a nonce with different content.
 - Storing provider GIF bytes or tokens in SQLite.
 - Applying a prune boundary by sorting message IDs.
-- Writing to SQLite on the GPUI foreground thread.
+- Writing to SQLite on the Qt GUI thread.
 
 ## 9. Text messages, pagination, optimistic sends, edits, deletes
 
@@ -715,14 +713,15 @@ retention prune keeps `last_read_at` as a fallback so evicting the cursor does
 not mark the channel unread again. The reference UI renders an unread divider
 before the first unread message.
 
-**Reference implementation choices.** `huginn-ui::chat` owns grouping (same
-author within five minutes), clock formatting, pending/failed rows, edit state,
-prune, and the unread boundary. `views::shell` renders a virtualized bottom-
-aligned list and a single-line composer; Enter sends, Shift+Enter is reserved
-for a future multiline editor. The app's Tokio chat worker owns SQLite, REST,
-and gateway application, and acknowledges a sequence only after the cache write.
-`READY.resumed == false` triggers a channel/channel-list refetch. Attachments,
-reactions, members, presence, typing, and GIF embeds are implemented.
+**Reference implementation choices.** `src/model/chat_model.*` owns value rows;
+`src/ui/chat/chat_delegate` renders escaped text, timestamps, and
+pending/edited/failed markers. `src/ui/main_window.*` owns the timeline and the
+composer; Enter sends and Shift+Enter inserts a newline. The session controller
+owns SQLite, REST, gateway application, and the nonce outbox, and acknowledges a
+sequence only after the cache write. `READY.resumed == false` triggers a
+community refetch. Attachments, reactions, members, presence, typing, and GIF
+embeds are not part of 0.1.0; other clients' attachments render as read-only
+placeholders.
 
 **Common mistakes.**
 
@@ -844,21 +843,18 @@ without storing anything. Empty result pages are valid and render an empty
 state. Removed or expired media must fall back to a placeholder or error text,
 never a panic or a blank message row.
 
-**Reference implementation.** `huginn-gif` owns the provider abstraction,
-requests, response validation, and redacted errors. `huginn-app` reads `[gif]`
-config, starts provider requests on Tokio, and applies them to the shell.
-`huginn-ui` owns the picker state and renders thumbnails and embeds; it performs
-no network I/O. The app also installs a reqwest-backed GPUI HTTP client at
-startup so the asset loader can fetch provider previews and animated embeds
-directly. Decoded frames stay in GPUI's in-memory image cache; the client never
-writes provider media to disk or re-hosts it.
+**Reference implementation.** GIF integration is not part of the 0.1.0
+reference client. A client that adds it must keep provider keys local, fetch
+previews through a URL-validated HTTPS client, never proxy provider media through
+the nest, and never persist or re-host provider media. Do not invent a GIF wire
+shape; use the provider URL fields the pinned spec defines.
 
 ## 12. Voice/video signaling and media pipeline
 
 **Feature gate.** Voice is available only when the effective discovery flag is
 true: `features.voice` when present, otherwise `features.media`. A false value
 disables the surface. `video` uses the same inheritance rule and controls camera
-and screen tracks; C11 implements those tracks. Do not call a voice endpoint or
+and screen tracks; video is future work in 0.1.0. Do not call a voice endpoint or
 send `VOICE_SIGNAL` without the effective voice flag.
 
 **REST lifecycle.** A voice session is bound to one user, one gateway
@@ -948,19 +944,13 @@ selection is server-side; there is no client subscription message. The client
 should honor REMB and transport-wide congestion feedback through its WebRTC
 stack.
 
-Capture, scaling, encode, and decode must run off the foreground thread. The
-reference client captures on a dedicated thread, letterboxes to 1280×720 by
-default, encodes VP8 in pure Rust, adds camera and screen tracks to the existing
-peer, depacketizes VP8 from `video-<user_id>-<mid>` tracks, requests a keyframe
-with a PLI after decode gaps, and downscales remote frames to 640×360 before
-rendering them as GPUI `RenderImage` tiles. On macOS it uses ScreenCaptureKit
-streaming frames at logical size (the compositor performs the Retina
-downscale); Windows uses Windows Graphics Capture; other platforms poll. A
-client must also read inbound PLI/FIR feedback for its local video tracks and
-force a keyframe, or a remote decoder cannot recover after loss. Emit the local
-self-view from the unencoded letterboxed frame at up to the capture frame rate;
-never make the preview wait for the encoder. Never block the UI on a camera,
-screen, codec, or ICE call.
+Capture, scaling, encode, and decode must run off the foreground thread. Video
+and screen capture are out of scope for the 0.1.0 reference client, which is
+voice-only; the protocol rules above still define a future implementation. A
+client that adds video must keep the same BUNDLE peer connection, use the
+advertised codec list, honor `self_video`/`self_stream`, and never make the
+preview wait for the encoder. Never block the UI on a camera, screen, codec, or
+ICE call.
 
 **Events and UI.** `voice.state` is the lasting roster record and is a full
 replacement per user; a null `channel_id` means the member left. `voice.speaking`
@@ -984,7 +974,7 @@ sequence gate. `src/core/voice` owns the libwebrtc peer, the ADM on its worker
 thread, the polite rollback, the Opus policy, and the device and microphone-test
 interfaces. `src/core/session` owns the REST lifecycle, self mute/deafen,
 transmission mode, the `voice.state`/`voice.speaking` roster, and the bridge to
-the gateway. The archived Rust/GPUI client is not a normative reference.
+the gateway. The archived GPUI client is not a normative reference.
 
 ## 13. Permissions and UI gating
 
@@ -1089,41 +1079,43 @@ fabricate an endpoint.
 defaults (4000 code points and the schema attachment bound). A missing limit
 uses the schema default. Limits are not authorization; the nest still validates.
 
-**Reference implementation.** `huginn-api::version` selects the highest common
-REST/gateway versions, rejects malformed values, and refuses a partial match.
-`huginn-api::NestClient` validates the well-known document and pins the API
-origin. `huginn-api::FlockClient` validates flock documents, pins the flock API
-origin, and negotiates `v1`. The app stores the selected versions with the
-connected nest, gates GIF/voice/video surfaces on features, and maps
+**Reference implementation.** `src/core/api/discovery.*` selects the highest
+common REST/gateway versions, rejects malformed values, and refuses a partial
+match. It validates the well-known document and pins the API origin.
+`src/core/api/flock.*` validates flock documents, pins the flock API origin,
+and negotiates `v1`. The app stores the selected versions with the connected
+nest, gates voice/video surfaces on effective features, and maps
 `gateway_version` into `IDENTIFY`.
 
 ## 15. Reconnect, offline, and error UX
 
-**Partially implemented (C03–C12).** The reference shell has explicit
+**Implemented for the 0.1.0 surface (C03–C13).** The reference shell has explicit
 connection states — online, connecting, reconnecting, offline, and incompatible
 — with a banner for every non-online state, and separate empty, loading, and
 error content. The gateway reconnects with exponential backoff and resume, and
 maps terminal closes to an error state. Sends are optimistic, persist to the
 outbox, and retry with capped backoff while online; `resumed: false` triggers a
-channel and history refetch. A full resync also clears advisory presence,
-typing, and unread counts, then reloads members and roles from REST. Typing
-indicators expire without requiring another event. Discovery keeps direct
+community and history refetch. A full resync clears community-derived state and
+reloads rooms, channels, members, and roles from REST. Presence and typing are
+not part of 0.1.0. Discovery keeps direct
 connection available when every flock is down, shows per-flock failures next to
 successful search results, and distinguishes `registration_closed`,
 `invalid_invite`, `forbidden`, incompatible versions, and unreachable nests.
 Terminal `4002`/`4010` closes show a session-expired error; a dedicated
 re-authentication screen is not implemented, and the reference client requires
-a restart or a future sign-in flow.
+a restart or a future sign-in flow. Voice errors surface in the status bar
+without flipping the gateway state.
 
 **Settings and notifications.** Settings are local client state, not a wire
-contract. Persist one versioned JSON record in the local `settings` table; the
-config file and environment are startup defaults, and a valid persisted record
-overrides them. Sanitize every loaded record and fall back to config on a
-corrupt or unknown record. Theme changes replace the GPUI theme global; GIF,
-audio, and video values update the services and the voice worker's next-join
-defaults. A live voice session does not hot-swap devices. Never store private
-keys, recovery phrases, or bearer tokens in settings; the GIF provider key is
-an app key under ADR 0003 and must not be logged.
+contract. The reference client keeps presentation preferences (theme, desktop
+notifications, mentions-only) in the platform `QSettings` store so they work
+before a nest is connected, and keeps voice device/transmission settings in the
+SQLite `settings` table because the session owns that database. The config file
+and environment are startup defaults; a persisted preference overrides them.
+Sanitize every loaded record and fall back to the default on a corrupt or
+unknown value. Theme changes replace the Qt palette immediately. A live voice
+session does not hot-swap devices. Never store private keys, recovery phrases,
+or bearer tokens in either store, and never log notification bodies.
 
 Desktop notifications are optional and client-side. Accept one only when the
 toggle is on, the message was newly created, the author is not the local user,
@@ -1135,7 +1127,7 @@ follow-up.
 
 Keyboard access: `Cmd/Ctrl+,` opens settings, Escape closes it, `Cmd/Ctrl+S`
 saves, `Cmd/Ctrl+Shift+R` resets, `Ctrl+Alt+Left/Right` and
-`Cmd/Ctrl+Shift+1…8` move tabs. GPUI 0.2.2 has no platform accessibility tree,
+`Cmd/Ctrl+Shift+1…8` move tabs. Qt Widgets expose a platform accessibility tree,
 so controls use labels/tooltips and a keyboard path, but screen-reader
 semantics remain limited.
 
@@ -1344,7 +1336,7 @@ Use a throwaway data directory and vault passphrase:
 
 ```bash
 HUGINN_KEY_STORE=file HUGINN_DATA_DIR=/tmp/huginn-client-test \
-HUGINN_FLOCKS=http://127.0.0.1:8081 cargo run -p huginn-client
+HUGINN_FLOCKS=http://127.0.0.1:8081 ./build/dev/huginn-client
 ```
 
 Loopback HTTP is accepted only for development; a non-loopback nest, flock, or
@@ -1391,85 +1383,65 @@ previous nest release images. Record the nest version, spec version, result, and
 any feature that was hidden. A client must work with both where the API major
 version matches. Do not silently fall back to an older wire shape.
 
-**Automated checks.** `make check` runs formatting, clippy, unit tests,
-integration tests, and the debug build. `make docs-check` validates this guide's
-links, anchors, required sections, and pinned version. The gateway has loopback
-WebSocket tests for handshake, heartbeat, resume, and close behavior; the API
-and GIF crates use wiremock for HTTP failure paths; the store has migration and
+**Automated checks.** `make check` runs clang-format, the header/layer checks,
+Qt Test targets, and the debug build. `make voice-check` repeats the build and
+tests with libwebrtc. `make docs-check` validates this guide's links, anchors,
+required sections, and pinned version. The gateway has loopback WebSocket tests
+for handshake, heartbeat, resume, and close behavior; the API, auth, flock, and
+session tests use an in-process loopback HTTP server; the store has migration and
 outbox tests. A live nest/flock/voice run is still a manual gate because it needs
 running services and real devices.
 
 ## 19. Reference implementation map
 
-Current mapping:
+This repository is the C++20/Qt 6 Widgets reference client. The protocol
+requirements above are normative; the table is a navigation aid for reading or
+reimplementing this client.
 
-| Area | Crate / module |
+| Area | Reference files |
 |---|---|
-| Ed25519, BIP39, canonical auth bytes | `crates/identity/src/{identity,phrase,auth}.rs` |
-| Keychain and encrypted vault | `crates/identity/src/storage/` |
-| Identity and session records | `crates/identity/src/storage/vault.rs` |
-| Well-known and auth wire types | `crates/api/src/protocol/` |
-| Flock well-known, listing, and search types | `crates/api/src/protocol/flock.rs` |
-| Flock discovery and search client | `crates/api/src/flock.rs` |
-| REST transport, errors, URL validation | `crates/api/src/{client,error,validation}.rs` |
-| Version negotiation | `crates/api/src/version.rs` |
-| Login-or-register flow | `crates/api/src/session.rs` |
-| Chat REST types and message routes | `crates/api/src/{protocol/chat,client}.rs` |
-| Member, role, presence, typing types | `crates/api/src/protocol/member.rs` |
-| SQLite cache, outbox, drafts, read states | `crates/store/src/lib.rs` |
-| Chat timeline state and grouping | `crates/ui/src/chat.rs` |
-| Member, role, presence, typing model | `crates/ui/src/members.rs` |
-| Chat list, composer, and message actions | `crates/ui/src/views/shell.rs` |
-| Member column, profile card, typing row | `crates/ui/src/views/shell.rs` |
-| Chat worker, hydration, outbox retry | `crates/app/src/chat.rs` |
-| Attachment upload/download and reactions | `crates/api/src/{client,protocol/chat}.rs` |
-| Upload, preview, reaction, and link orchestration | `crates/app/src/chat.rs` |
-| GIF provider adapters and validation | `crates/gif/src/` |
-| GIF picker state, embed model, autoplay reveal | `crates/ui/src/chat.rs` |
-| GIF config, provider tasks, embed sends | `crates/app/src/{config,gateway,chat}.rs` |
-| Voice REST types, ICE/media policy, VOICE_SIGNAL | `crates/api/src/protocol/{voice,gateway}.rs` |
-| Voice roster, speaking, self flags | `crates/ui/src/voice.rs` |
-| Voice channel panel and controls | `crates/ui/src/views/shell.rs` |
-| Opus, cpal capture/playback, mixer | `crates/audio/src/{codec,engine}.rs` |
-| WebRTC peer, SDP validation, remote tracks | `crates/rtc/src/session.rs` |
-| Voice REST/media/gateway orchestration | `crates/app/src/voice.rs` |
-| Camera/screen capture, VP8 encode/decode | `crates/media/src/{capture,codec}.rs` |
-| Video stage model, tiles, source picker | `crates/ui/src/video.rs` |
-| Settings model, tabs, shortcut catalog | `crates/ui/src/settings.rs` |
-| Settings pane and keyboard actions | `crates/ui/src/views/shell.rs` |
-| Settings persistence and service apply | `crates/app/src/settings.rs` |
-| Desktop notification policy and queue | `crates/app/src/notifications.rs` |
-| Unread title and macOS dock badge | `crates/ui/src/{shell,platform}.rs` |
-| Discovery and invite state | `crates/ui/src/discovery.rs` |
-| Add-nest screen and remembered rail | `crates/ui/src/views/shell.rs`, `crates/ui/src/shell.rs` |
-| Flock search, join, and switch orchestration | `crates/app/src/onboarding.rs`, `crates/app/src/gateway.rs` |
-| Gateway frames and token redaction | `crates/api/src/protocol/gateway.rs` |
-| Gateway connection, heartbeat, resume | `crates/gateway/src/{client,heartbeat,session}.rs` |
-| Backoff, sequencing, close policy | `crates/gateway/src/{backoff,sequence,close}.rs` |
-| Gateway bootstrap and shell status | `crates/app/src/gateway.rs` |
-| Shell navigation and layout state | `crates/ui/src/shell.rs` |
-| Shell view, keyboard actions | `crates/ui/src/views/shell.rs` |
-| Connection banner and channel row | `crates/ui/src/components/{connection_banner,channel_item}.rs` |
-| GPUI components and onboarding | `crates/ui/src/` |
-| Runtime bridge, app wiring, shell hand-off | `crates/app/src/{services,onboarding}.rs` |
-| CLI help/version before GPUI | `crates/app/src/cli.rs` |
-| Documentation link/version check | `crates/app/tests/docs.rs` |
-| Unix packaging (`Huginn.app`, tar.gz, checksums) | `scripts/package.sh` |
-| Windows packaging | `scripts/package.ps1` |
-| Release workflow | `.github/workflows/release.yml` |
-| Release, signing, and update policy | `docs/release.md`, ADR 0007 (added by this chunk) |
+| Ed25519, BIP39, canonical auth bytes | `src/core/identity/{identity,mnemonic}.cpp`, `identity.h` |
+| Keychain and encrypted vault | `src/core/identity/secure_store.*`, `src/core/identity/identity_manager.*` |
+| Identity UI and onboarding | `src/ui/dialogs/{identity,onboarding}_dialog.*` |
+| Well-known, flock, version negotiation | `src/core/api/{discovery,flock}.*` |
+| HTTP transport, errors, URL validation | `src/core/api/http_client.*`, `api_error.h` |
+| Challenge, verify, register, refresh, logout | `src/core/api/auth.*` |
+| Connect orchestration and direct/flock choice | `src/core/api/connect_service.*`, `src/ui/dialogs/connect_dialog.*` |
+| Community, message, and voice REST types | `src/core/api/nest_api.*` |
+| Gateway frames, token redaction, sequence gate | `src/core/gateway/gateway_client.*` |
+| Session thread, dispatch persistence, outbox, rosters | `src/core/session/session_controller.*` |
+| SQLite cache, migrations, drafts, bookmarks, settings | `src/core/store/database.*` |
+| Chat value model and escaped delegate | `src/model/chat_model.*`, `src/ui/chat/chat_delegate.*` |
+| Channel tree model and delegate | `src/model/channel_tree_model.*`, `src/ui/tree/channel_tree_delegate.*` |
+| Voice engine boundary and libwebrtc peer | `src/core/voice/voice_engine.h`, `webrtc_voice_engine.cpp`, `null_voice_engine.cpp` |
+| Voice roster, devices, transmission mode | `src/core/voice/voice_engine.h`, `src/model/voice_state.h`, `src/core/session/session_controller.*` |
+| Voice strip, PTT, participant rows | `src/ui/main_window.*`, `src/ui/tree/channel_tree_delegate.*` |
+| Audio devices and microphone test | `src/ui/dialogs/voice_audio_dialog.*` |
+| Shell, menus, toolbar, status bar | `src/ui/main_window.*`, `src/model/shell_state.h`, `src/ui/theme.*` |
+| Settings, appearance, notifications | `src/ui/dialogs/settings_dialog.*`, `src/app/preferences.*` |
+| Bookmarks | `src/core/session/session_controller.*`, `src/ui/dialogs/bookmarks_dialog.*` |
+| Desktop notifications | `src/ui/notifier.*`, `src/app/main.cpp` |
+| Application wiring, config, paths, logging, crash log | `src/app/{main,config,paths,logging,crash_handler}.*` |
+| Unit tests | `tests/unit/` |
+| Loopback integration tests | `tests/integration/`, `fake_http_server.h`, `fake_gateway.h` |
+| Offscreen widget and screenshot tests | `tests/widgets/`, `tests/widgets/baselines/` |
+| Local packaging | `scripts/package.sh`, `make package`, `docs/release.md` |
+| Tag-driven release | `.github/workflows/release.yml`, ADR 0008 |
+| Guide and repository checks | `scripts/check_{docs,headers,layers}.py`, `make check` |
 
-**Packaging and update map.** A release is built from a clean `v*` tag by the
-tag-driven workflow. Unix packaging produces a `Huginn.app` bundle on macOS and
-a `.tar.gz` on Linux; Windows produces a `.zip`. Every artifact contains the
-binary or bundle plus `README.md`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`, and
-the workflow publishes per-artifact `SHA256SUMS`. Builds are unsigned unless a
-future signing/notarization step is configured; the UI and release notes must
-say so. Updates are manual: the About pane links to GitHub releases, and the
-client never downloads or executes an update. The release and update policy is
-recorded in `docs/release.md` and ADR 0007, added by this chunk. Crate
-responsibilities remain documented in
-[`docs/architecture.md`](docs/architecture.md).
+**Non-goals.** Attachments, reactions, the emoji and GIF pickers, camera/video,
+screen sharing, direct messages, and several simultaneous nests are not part of
+0.1.0. Other clients' attachments and embeds may be rendered as read-only
+placeholders; do not invent wire fields for them. Per-user volume is deferred
+because the protocol does not define a track-to-user mapping.
+
+**Packaging and update map.** `make package` builds a release with
+`HUGINN_VOICE=ON`, deploys Qt on the host platform, ad-hoc signs the macOS app,
+and writes a checksummed archive under `dist/`. The tag workflow builds macOS,
+Linux, and Windows archives and creates a draft GitHub release. Builds are
+unsigned (ad-hoc on macOS) and updates are manual for 0.1.0; see
+[`docs/release.md`](docs/release.md) and ADR 0008. The client never downloads
+or executes an update, and no update endpoint exists.
 
 ## 20. Glossary
 
@@ -1540,8 +1512,8 @@ Rules:
 - Do not block the UI thread on network, database, crypto, codec, or device work.
 - Ignore unknown fields and gateway events, but advance the sequence after an
   unknown dispatch.
-- Add tests for the success path and the failure path. Run the formatter,
-  clippy with -D warnings, the test suite, and the documentation check.
+- Add tests for the success path and the failure path. Run clang-format,
+  clang-tidy, the test suite, and the documentation check.
 - Every new source file starts with the repository's AGPL-3.0-or-later header.
 - If the task changes protocol-visible behavior, update the client guide in the
   same change set.

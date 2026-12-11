@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C13 complete; C14 next
+Status: C01–C14 complete; 0.1.0 is ready for a human tag
 Updated: 2026-12-10
 Repository: `huginn-client`
 
@@ -324,8 +324,8 @@ widget, live, and security tests use.
 - Be updated in the same commit as any protocol-visible behavior change.
 
 The guide was adopted from the retired GPUI client with an adoption notice.
-C14 rewrites the reference-implementation paragraphs and the implementation
-map.
+C14 rewrote the reference-implementation paragraphs and the implementation map;
+ADR 0009 records the maintenance rule.
 
 ## 14. Milestones and chunk index
 
@@ -352,7 +352,7 @@ map.
 | C11 Voice user experience | complete | `plans/11-voice-ux.md` |
 | C12 Settings, notifications, bookmarks | complete | `plans/12-settings.md` |
 | C13 Performance, polish, packaging | complete | `plans/13-release.md` |
-| C14 Client guide and release readiness | not started | `plans/14-guide.md` |
+| C14 Client guide and release readiness | complete | `plans/14-guide.md` |
 
 Each chunk has 3–5 tasks and must fit in one session. Only the current chunk
 file exists; later files are materialized from this index by their sessions.
@@ -399,7 +399,7 @@ New ADRs live in `docs/adr/`:
 - 0006 — Keychain with an encrypted-file fallback (C04).
 - 0007 — Chat rendering with item delegates and text documents (accepted, C09).
 - 0008 — Unsigned builds and manual updates (accepted, C13).
-- 0009 — Taking over `CLIENT_GUIDE.md` (C14).
+- 0009 — Taking over `CLIENT_GUIDE.md` (accepted, C14).
 - 0010 — Session-thread move deferred to C08 (accepted, C07).
 - 0011 — Session-thread move lands with ClientService in C09 (accepted, C08).
 
@@ -449,8 +449,10 @@ New ADRs live in `docs/adr/`:
 - C13 is complete: `make package` produces a verified local macOS archive, the
   tag workflow creates draft releases, the release docs and ADR 0008 are
   accepted, the offscreen font-alias startup cost is removed (110 ms release
-  shell frame), and the data-folder/settings placeholders are gone. C14 owns
-  the guide rewrite and final release readiness.
+  shell frame), and the data-folder/settings placeholders are gone.
+- C14 is complete: the guide and implementation map describe this C++/Qt
+  client, the non-goals are explicit, ADR 0009 is accepted, and the 0.1.0
+  release checklist is ready. The tag is a human release action.
 - `make check` and `make voice-check` are green locally on macOS arm64 with 24
   tests each.
 

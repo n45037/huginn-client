@@ -10,7 +10,7 @@ implements that contract; it does not define it.
 
 ## Status
 
-C01–C12 are complete against protocol `1.0.0-rc.2`. The repository builds a
+C01–C14 are complete against protocol `1.0.0-rc.2`; the tree is ready for a human `v0.1.0` tag. The repository builds a
 C++20/Qt 6.12 application with the themed TeamSpeak-style shell, a portable
 Ed25519 identity with a 24-word recovery phrase and keychain or vault storage,
 settings and notifications, bookmarks, chat, a polite libwebrtc voice path,
@@ -24,8 +24,10 @@ toolkit, voice, build, and release decisions.
 
 The release candidate is `0.1.0`. `make package` produces a local archive under
 `dist/`; the tag-driven workflow creates a draft GitHub release. Builds are
-unsigned (ad-hoc on macOS) and updates are manual. See
-[`docs/release.md`](docs/release.md) for verification and rollback.
+unsigned (ad-hoc on macOS) and updates are manual. The tag is a human release
+action. See [`docs/release.md`](docs/release.md) for verification and rollback,
+and [`CLIENT_GUIDE.md`](CLIENT_GUIDE.md) for the third-party implementation
+guide.
 [`docs/PLAN.md`](docs/PLAN.md) is the chunk index and
 [`docs/PROGRESS.md`](docs/PROGRESS.md) is the session hand-off.
 

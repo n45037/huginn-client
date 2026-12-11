@@ -1,24 +1,25 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (C13 packaging and polish complete)
+Updated: 2026-12-11 by OpenCode (C14 guide and release readiness complete)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — C13 packaging and polish: release archives,
-  the tag workflow, unsigned/manual-update policy, shell first-frame tuning,
-  data-folder/settings polish, and package verification.
-- **Current chunk:** C13 — Performance, polish, packaging. **Status: complete.**
-- **Exact next task:** materialize `plans/14-guide.md` from the C14 row in
-  `docs/PLAN.md` and start C14 Task 1 — the guide rewrite and release
-  readiness.
-- **Next chunk:** C14 — Client guide and release readiness.
+- **Last session:** 2026-12-11 — C14 client guide and release readiness: the
+  guide and implementation map now describe the C++/Qt client, ADR 0009 is
+  accepted, and the 0.1.0 checklist is complete.
+- **Current chunk:** C14 — Client guide and release readiness. **Status:
+  complete. This is the last planned chunk.**
+- **Exact next task:** no implementation chunk remains. Review the tree, then
+  create and push `v0.1.0` as a human release action; the tag workflow drafts
+  the release. Do not tag from an unattended session.
+- **Next:** 0.1.0 release review and tag.
 - **Build/test:** `make check` is green locally on macOS arm64:
   - `make lint`: headers (113 source files), layers, and clang-format pass.
   - `make test`: 24 of 24 Qt Test targets pass, including the chat model,
     tree model, nest API, store, session, gateway, discovery, auth, flock,
     identity, vault, preferences, onboarding, connect, settings, bookmarks,
     voice audio, and widget tests.
-  - `make docs-check`: 37 Markdown files, 86 links, 21 guide sections, protocol
+  - `make docs-check`: 39 Markdown files, 87 links, 21 guide sections, protocol
     `1.0.0-rc.2` pinned.
   - `make perf`: startup median 111 ms over five runs (dev Debug, offscreen);
     the release binary measures 110 ms. The offscreen `Sans Serif` alias cost
@@ -257,6 +258,11 @@ Updated: 2026-12-11 by OpenCode (C13 packaging and polish complete)
 - **Tests:** build info, config/defaults/TOML/overrides/validation, log
   redaction, crash report formatting, voice engine selection/creation, and the
   widget shell with screenshot baselines.
+- **Client guide:** `CLIENT_GUIDE.md` describes the protocol independently and
+  maps the reference implementation to real `src/`, `tests/`, `scripts/`, and
+  `.github/` paths. Non-goals are explicit; ADR 0009 records the maintenance
+  rule. The quickstart, MVP walkthrough, common mistakes, glossary, and AI
+  usage sections remain.
 - **Documents:** ADR 0001 (Qt 6 Widgets and LGPL), ADR 0002 (libwebrtc through
   vcpkg), and ADR 0003 (CMake, vcpkg, pinned Qt) accepted. PLAN, architecture,
   README, CHANGELOG, notices, release notes, and this hand-off updated.
@@ -311,6 +317,8 @@ Updated: 2026-12-11 by OpenCode (C13 packaging and polish complete)
 - **Linux and Windows screenshot baselines are missing.** The widget test skips
   the comparison there; run it with `HUGINN_UPDATE_BASELINES=1` on those
   platforms and commit the images.
+- **No release tag exists.** The tree is ready for `v0.1.0`, but tagging is a
+  human release action; the release workflow creates a draft for review.
 - **Linux and Windows archives are unverified locally.** The release workflow
   builds and packages them; the first tag run must verify the deploy tools and
   clean-profile launch.
@@ -602,8 +610,8 @@ ctest --test-dir build/voice --output-on-failure
 | Tests | 12 unit + 6 integration + 6 widget targets, CTest, offscreen; voice, settings, and identity covered |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C13 complete |
-| Next | C14 |
+| Current chunk | C14 complete |
+| Next | 0.1.0 human tag |
 
 ## Chunk status
 
@@ -623,9 +631,18 @@ ctest --test-dir build/voice --output-on-failure
 | C11 Voice user experience | complete | `52b9a42` |
 | C12 Settings, notifications, bookmarks | complete | `bbcb480` |
 | C13 Performance, polish, packaging | complete | `1bf9086` |
-| C14 Client guide and release readiness | not started | — |
+| C14 Client guide and release readiness | complete | pending docs commit |
 
 ## Session log (newest first)
+
+### 2026-12-11 — C14 guide and release readiness complete
+- Rewrote the C++/Qt reference-implementation notes and the section 19 map;
+  removed Rust/GPUI crate references and corrected non-goal claims.
+- Added ADR 0009, completed the release readiness checklist, and updated
+  README, PLAN, CHANGELOG, and this hand-off.
+- Confirmed the 0.1.0 artifact, checksum, signature, and startup numbers.
+- No release tag was created; `v0.1.0` is a human action.
+- `make check` and `make voice-check` are green with 24/24 targets each.
 
 ### 2026-12-11 — C13 packaging and polish complete
 - Added `scripts/package.sh` and a real `make package`: voice release build,
