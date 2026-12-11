@@ -243,6 +243,7 @@ void MainWindow::buildMenus() {
     auto* viewMenu = menuBar()->addMenu(tr("&View"));
     memberListAction_ = viewMenu->addAction(tr("&Member list"));
     memberListAction_->setObjectName(QStringLiteral("memberListAction"));
+    memberListAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogListView));
     memberListAction_->setCheckable(true);
     memberListAction_->setChecked(true);
     memberListAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
