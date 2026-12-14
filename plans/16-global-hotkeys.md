@@ -1,6 +1,6 @@
 # C16 — System-wide mute and deafen hotkeys (Windows)
 
-Status: in progress
+Status: complete in code; manual Windows smoke pending
 Goal: let a member toggle microphone mute and deafen with a rebindable key that
 works while Huginn is not focused. Windows is required; Linux and macOS are out
 of scope for this chunk.
@@ -59,7 +59,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   behavior, and `tests/widgets/test_main_window.cpp` for `triggerHotkey` and
   `setHotkeyBindings`. Keep `make check` and `make voice-check` green.
 
-- [ ] **Task 5 — Documentation and verification.**
+- [x] **Task 5 — Documentation and verification.**
   Add ADR 0012, update `docs/PLAN.md`, `docs/architecture.md`,
   `docs/ui-design.md`, `CHANGELOG.md`, and the reference-client shortcut line in
   `CLIENT_GUIDE.md`, and record the Windows smoke result in

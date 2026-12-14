@@ -1,8 +1,92 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-14 by OpenCode (C15 live smoke)
+Updated: 2026-12-14 by OpenCode (C16 global hotkeys)
 
 ## Hand-off
+
+- **Last session:** 2026-12-14 — C16 system-wide mute/deafen hotkeys. The owner
+  explicitly authorized C16 before the `v0.1.0` tag, overriding the previous
+  hand-off. Code, tests, and docs are complete on macOS arm64. The Windows
+  manual smoke has not run; this host cannot execute Win32 hotkeys.
+- **Current chunk:** C16 — System-wide mute and deafen hotkeys (Windows).
+  **Status: complete in code; manual Windows smoke pending.**
+- **Exact next task:** run the manual Windows smoke below, record the result
+  here, then hand off for the human `v0.1.0` review and tag. Do not start a
+  Linux hotkey chunk (C17 candidate) unless the owner asks.
+- **C16 implementation:**
+  - **Model and persistence.** `src/model/hotkeys.*` defines the action enum,
+    bindings, defaults, and the platform-neutral validity rule. Bindings are
+    portable `QKeySequence` text in `QSettings` (`hotkeys/toggle_mute`,
+    `hotkeys/toggle_deafen`, `hotkeys/system_wide`). The app normalizes text,
+    falls back to the default for corrupt values, and treats empty text as a
+    deliberately disabled binding.
+  - **Service and backends.** `HotkeyService` applies the policy: registered
+    only while in voice, enabled by the preference, and suspended while
+    Settings is open. It normalizes bindings, rejects duplicates, reports
+    registration failures, and forwards native `activated` signals to
+    `MainWindow::triggerHotkey`. `src/app/hotkeys/windows_hotkey_backend.cpp`
+    calls `RegisterHotKey(nullptr, id, mods | MOD_NOREPEAT, vk)` on the GUI
+    thread, consumes `WM_HOTKEY` through `QAbstractNativeEventFilter`, treats
+    `ERROR_HOTKEY_ALREADY_REGISTERED` as an application conflict, and
+    unregisters on rebind, suspend, leave, disable, and destruction. macOS and
+    Linux compile `null_hotkey_backend.cpp`.
+  - **UI.** The Settings dialog has a Hotkeys tab with capture fields for mute
+    and deafen, a system-wide checkbox, support/conflict status, and immediate
+    persistence. `HotkeyCaptureEdit` records one chord, rejects modifier-only,
+    Win-key, Shift-only, multi-step, and unmapped combinations, and supports
+    Escape (cancel) and Backspace/Delete (clear). Help → Keyboard shortcuts
+    reads the live bindings. The page has a macOS screenshot baseline.
+  - **Tests.** `test_hotkeys` covers the mapping table, validation, preference
+    round-trip, service lifecycle (active, suspend/resume, rebind, duplicate,
+    conflict, disabled switch, unsupported backend, activation callback).
+    `test_settings_dialog` covers values, capture accept/reject, the
+    system-wide toggle, unsupported platforms, and the screenshot baseline.
+    `test_main_window` covers hotkey toggles and moved or cleared in-app
+    shortcuts.
+- **Build/test:** `make lint` (135 source files), `make check` (27/27), and
+  `make voice-check` (27/27) are green on macOS arm64. `make docs-check` passes
+  with 42 Markdown files, 89 links, 21 guide sections, and protocol
+  `1.0.0-rc.2`. The macOS `settings-hotkeys-dark.png` baseline was generated and
+  re-verified.
+- **Manual Windows smoke (owner gate, not yet run):**
+  1. Build a voice-enabled Windows client against a reachable nest and join a
+     voice channel.
+  2. Focus another application and press `Ctrl+Shift+U`; the nest receives
+     `PATCH /voice`, and the toolbar and voice strip follow. Repeat with
+     `Ctrl+Shift+D`.
+  3. Hold each key: exactly one toggle, no repeat.
+  4. Open Settings → Hotkeys, rebind mute to e.g. `Ctrl+Alt+M`, close, and
+     confirm both the in-app and system-wide paths use it. Clear the binding and
+     confirm the in-app shortcut is gone.
+  5. Have another application own the combination; confirm the status bar says
+     it is in use, the in-app shortcut still works, and the client does not
+     crash. Leave voice and confirm the keys are released (another application
+     can claim them); quit and confirm release.
+  6. On macOS and Linux confirm the Hotkeys page reports the system-wide
+     feature as unavailable and nothing is registered.
+- **Known traps:**
+  - The Windows backend is selected only by CMake `if(WIN32)`; the null backend
+    must keep compiling on macOS and Linux.
+  - Qt may deliver `WM_HOTKEY` as `windows_dispatcher_MSG` or
+    `windows_generic_MSG`; the filter accepts both.
+  - `RegisterHotKey` IDs are per-thread and must stay in `0x0000`–`0xBFFF`.
+  - Shift-only global bindings are rejected on purpose; they would steal normal
+    typing. Meta/Win chords are rejected because Windows reserves them.
+  - Global registration is key-down only and `MOD_NOREPEAT` prevents repeats.
+    There is no system-wide push-to-talk; that needs a different hook or portal.
+  - The Settings dialog is suspended from global hotkeys around its blocking
+    `exec()`; do not remove that pairing or the capture field cannot receive
+    chords that are currently registered.
+  - Qt's `CTRL` maps to Command on macOS. The in-app defaults still display as
+    Cmd+Shift+U/D there; the system-wide path is Windows-only.
+  - `settings-hotkeys-dark.png` is a macOS baseline. Missing platform baselines
+    skip on Linux and Windows; regenerate with `HUGINN_UPDATE_BASELINES=1`.
+- **Open questions / protocol gaps:** none. Hotkeys are a client-only feature;
+  no protocol change is needed and the pinned spec is unchanged.
+
+## Previous hand-off (C15, before C16)
+
+Kept for history. The C16 hand-off above supersedes the status lines in this section.
 
 - **Last session:** 2026-12-14 — C15 live verification. Added an automated
   `make live-test` harness that boots a disposable local nest with 8-second
@@ -741,7 +825,7 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C15 complete + green, origin on GitHub |
+| Git repository | `main`, C16 complete + green, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
@@ -749,13 +833,14 @@ ctest --test-dir build/voice --output-on-failure
 | Logging | stderr with redaction; WebRTC logs at warning |
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
 | Voice | REST lifecycle, polite libwebrtc peer, dynamic `setCanSpeak`, audio controls, per-channel roster, device selection, voice UI |
-| UI | themed shell, member list pane, community management dialog, onboarding, identity, connect, voice strip and audio dialog |
+| Hotkeys | rebindable in-app mute/deafen; Windows system-wide while in voice; null backend elsewhere; Settings → Hotkeys page |
+| UI | themed shell, member list pane, community management dialog, onboarding, identity, connect, voice strip and audio dialog, hotkey capture |
 | Performance | shell first frame 111 ms Debug / 110 ms release; packaged archive 33 MB |
-| Tests | 13 unit + 6 integration + 7 widget targets, CTest, offscreen; token refresh, live community, member pane, community dialog, voice, settings, identity, and gateway heartbeat regressions covered; `test_live_nest` runs through `make live-test` |
+| Tests | 14 unit + 6 integration + 7 widget targets, CTest, offscreen; token refresh, live community, member pane, community dialog, voice, hotkeys, settings, identity, and gateway heartbeat regressions covered; `test_live_nest` runs through `make live-test` |
 | CI | three-platform check, docs, contract; manual voice-spike job |
-| Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C15 complete; live smoke passed 2026-12-14 |
-| Next | 0.1.0 release review and human tag |
+| Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001–0012 |
+| Current chunk | C16 complete in code; manual Windows smoke pending |
+| Next | Windows hotkey smoke, then 0.1.0 release review and human tag |
 
 ## Chunk status
 
@@ -777,8 +862,23 @@ ctest --test-dir build/voice --output-on-failure
 | C13 Performance, polish, packaging | complete | `1bf9086` |
 | C14 Client guide and release readiness | complete | `6204141` |
 | C15 Session continuity and community management | complete; live smoke passed 2026-12-14 | `7330dc7` |
+| C16 System-wide mute and deafen hotkeys (Windows) | complete in code; manual Windows smoke pending | C16 commits |
 
 ## Session log (newest first)
+
+### 2026-12-14 — C16 system-wide mute and deafen hotkeys
+- Added the QtCore-only binding model and validation, Win32 modifier and
+  virtual-key mapping, and `QSettings` persistence for bindings and the
+  system-wide flag.
+- Added `HotkeyService` with a fake-backend test seam and a Windows
+  `RegisterHotKey` backend behind `QAbstractNativeEventFilter`; the null backend
+  covers macOS and Linux. Registration follows voice state, the preference, and
+  the Settings suspend window.
+- Added the Settings → Hotkeys page, `HotkeyCaptureEdit`, live Help text, and a
+  macOS screenshot baseline for the page.
+- `make check` and `make voice-check` pass 27/27; `make docs-check` passes with
+  42 Markdown files, 89 links, 21 guide sections, and protocol `1.0.0-rc.2`.
+- Owner action still pending: the manual Windows smoke listed in the hand-off.
 
 ### 2026-12-14 — C15 live smoke and short-TTL refresh fix
 - Added `tests/live/test_live_nest.cpp` and `scripts/live_test.sh`. The script

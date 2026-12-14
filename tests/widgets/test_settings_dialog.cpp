@@ -16,10 +16,14 @@
 
 #include "model/hotkeys.h"
 #include "ui/dialogs/settings_dialog.h"
+#include "ui/theme.h"
 #include "ui/widgets/hotkey_capture_edit.h"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -31,12 +35,73 @@ using huginn::model::TransmissionMode;
 
 namespace {
 
+#if defined(Q_OS_MACOS)
+constexpr const char* kBaselinePlatform = "macos";
+#elif defined(Q_OS_WIN)
+constexpr const char* kBaselinePlatform = "windows";
+#else
+constexpr const char* kBaselinePlatform = "linux";
+#endif
+
 huginn::model::HotkeysState hotkeysForTest(bool supported = true, bool enabled = true) {
     huginn::model::HotkeysState state;
     state.bindings = huginn::model::defaultHotkeyBindings();
     state.systemWideEnabled = enabled;
     state.systemWideSupported = supported;
     return state;
+}
+
+QString baselinePath(const QString& name) {
+    return QStringLiteral(HUGINN_TEST_SOURCE_DIR) + QStringLiteral("/baselines/") +
+           QString::fromUtf8(kBaselinePlatform) + QStringLiteral("/") + name +
+           QStringLiteral(".png");
+}
+
+void compareOrUpdate(QWidget& dialog, const QString& name) {
+    const QString path = baselinePath(name);
+    const QImage actual = dialog.grab().toImage();
+    if (qEnvironmentVariableIsSet("HUGINN_UPDATE_BASELINES")) {
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QVERIFY2(actual.save(path), qPrintable(QStringLiteral("could not save ") + path));
+        return;
+    }
+
+    const QImage expected(path);
+    if (expected.isNull()) {
+        QSKIP(qPrintable(QStringLiteral("missing baseline ") + path +
+                         QStringLiteral("; rerun with HUGINN_UPDATE_BASELINES=1")));
+    }
+    QCOMPARE(actual.size(), expected.size());
+
+    qint64 differing = 0;
+    for (int y = 0; y < actual.height(); ++y) {
+        const auto* left = reinterpret_cast<const QRgb*>(actual.constScanLine(y));
+        const auto* right = reinterpret_cast<const QRgb*>(expected.constScanLine(y));
+        for (int x = 0; x < actual.width(); ++x) {
+            const int dr = qAbs(qRed(left[x]) - qRed(right[x]));
+            const int dg = qAbs(qGreen(left[x]) - qGreen(right[x]));
+            const int db = qAbs(qBlue(left[x]) - qBlue(right[x]));
+            if (qMax(dr, qMax(dg, db)) > 8) {
+                ++differing;
+            }
+        }
+    }
+
+    const double ratio = static_cast<double>(differing) / (actual.width() * actual.height());
+    if (ratio > 0.002) {
+        QString outputDir = qEnvironmentVariable("HUGINN_SCREENSHOT_OUTPUT");
+        if (outputDir.isEmpty()) {
+            outputDir = QDir::tempPath();
+        }
+        QDir().mkpath(outputDir);
+        const QString actualPath =
+            outputDir + QStringLiteral("/huginn-shot-") + name + QStringLiteral(".png");
+        actual.save(actualPath);
+        QFAIL(qPrintable(QStringLiteral("%1 differs from baseline: %2 px; actual saved to %3")
+                             .arg(name)
+                             .arg(differing)
+                             .arg(actualPath)));
+    }
 }
 
 } // namespace
@@ -54,6 +119,7 @@ private slots:
     void rejectsInvalidHotkey();
     void reportsUnsupportedPlatform();
     void opensAudioSettings();
+    void screenshots();
 };
 
 void SettingsDialogTest::initTestCase() {
@@ -215,6 +281,19 @@ void SettingsDialogTest::opensAudioSettings() {
     QSignalSpy spy(&dialog, &huginn::ui::SettingsDialog::audioSettingsRequested);
     button->click();
     QCOMPARE(spy.count(), 1);
+}
+
+void SettingsDialogTest::screenshots() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
+                                      QStringLiteral("public-key"), QStringLiteral("Ada"),
+                                      QStringLiteral("Huginn 0.1.0"), TransmissionMode::Continuous);
+    auto* tabs = dialog.findChild<QTabWidget*>(QStringLiteral("settingsTabs"));
+    QVERIFY(tabs != nullptr);
+    tabs->setCurrentIndex(2);
+    dialog.show();
+    QCoreApplication::processEvents();
+    compareOrUpdate(dialog, QStringLiteral("settings-hotkeys-dark"));
 }
 
 QTEST_MAIN(SettingsDialogTest)

@@ -188,8 +188,10 @@ those models and emits intents; it performs no network or database I/O.
   connecting, reconnecting, offline, and incompatible states.
 - **Keyboard shortcuts (reference client):** `alt-up` / `alt-down` previous and
   next channel, `ctrl-alt-up` / `ctrl-alt-down` previous and next nest,
-  `ctrl-shift-m` toggle the member column. Shortcuts are a client choice; no
-  shortcut is part of the protocol.
+  `ctrl-shift-m` toggle the member column. The mute and deafen bindings are
+  rebindable in Settings → Hotkeys and, on Windows, are also registered
+  system-wide while a voice channel is joined. Shortcuts are a client choice;
+  no shortcut is part of the protocol.
 
 Channel and room data must come from the gateway/cache path. A client must not
 invent local channels that the nest cannot validate. The reference shell starts

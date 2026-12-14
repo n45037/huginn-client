@@ -46,7 +46,7 @@ See [ADR 0001](adr/0001-qt-widgets.md) and
 
 | Module | Responsibility | Must not depend on |
 |---|---|---|
-| `src/app` | Startup, configuration, logging, crash log, paths, window creation, dependency wiring | UI internals, business logic |
+| `src/app` | Startup, configuration, logging, crash log, paths, window creation, native global hotkeys, dependency wiring | UI internals, business logic |
 | `src/ui` | Qt Widgets views, theme, presentational components | REST, gateway, store, voice engine |
 | `src/model` | UI-facing data types and the `ClientService` interface | QtWidgets, network, database |
 | `src/core/wire` | Protocol objects and validation | QtWidgets |
@@ -84,6 +84,13 @@ enforces this by scanning includes in C01.
 Intents reach the session thread through queued signals. Results return through
 queued signals carrying registered value types. The GUI thread never waits on a
 future or a lock held by the session thread.
+
+Windows global hotkeys are registered on the GUI thread with
+`RegisterHotKey(nullptr, …)` and delivered as `WM_HOTKEY` through a
+`QAbstractNativeEventFilter`. They are active only while the member is in a
+voice channel, the preference is enabled, and Settings is closed. The resulting
+action flips the same checkable toolbar action as a click, so the nest still
+owns the authoritative mute/deafen state.
 
 ## Threading rules
 
@@ -278,10 +285,13 @@ src/model/connection_service.h UI-facing connect contract
 src/model/identity_service.h   UI-facing identity contract
 src/model/shell_state.h        UI-facing connection and shell value types
 src/app/config.*               TOML + HUGINN_* overrides with validation
+src/app/hotkeys/*              hotkey policy, Win32 backend, null backend, key mapping
 src/app/logging.*              stderr handler and secret redaction
 src/app/crash_handler.*        crash log with version, time, and signal
 src/app/paths.*                platform config and data paths, 0700 data dir
 src/app/main.cpp               argument handling, theme, startup, wiring
+src/model/hotkeys.*            action enum, bindings, defaults, validation
+src/ui/widgets/hotkey_capture_edit.*  portable shortcut capture field
 src/ui/theme.*                 light/dark tokens, palette, style sheet, font
 src/ui/main_window.*           themed shell: menus, tree, tabs, chat, voice
 src/ui/dialogs/*               onboarding, identity, and connect dialogs
@@ -311,6 +321,14 @@ roles), and `src/ui/tree/member_list_delegate.*`. The session controller also
 owns proactive token refresh, live `member.*`/`role.*`/`presence.update`
 application, full-sync cache pruning, and the room/channel/role mutation
 intents. The member pane is a third splitter pane owned by `MainWindow`.
+
+C16 adds `src/model/hotkeys.*`, `src/app/hotkeys/*`, and
+`src/ui/widgets/hotkey_capture_edit.*`. `HotkeyService` applies the
+voice-active/suspend policy and talks to a platform backend; the Windows
+backend uses `RegisterHotKey` plus a `QAbstractNativeEventFilter`, while macOS
+and Linux compile a null backend. Bindings are portable `QKeySequence` text in
+`QSettings`, and the Settings dialog can capture, clear, and disable them. See
+ADR 0012.
 
 ## Cross-repo contracts
 

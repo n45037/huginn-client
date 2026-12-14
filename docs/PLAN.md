@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C15 complete, C16 in progress; the 0.1.0 tag is pending
+Status: C01–C16 complete; the Windows hotkey smoke and 0.1.0 tag are pending
 Updated: 2026-12-14
 Repository: `huginn-client`
 
@@ -356,7 +356,7 @@ ADR 0009 records the maintenance rule.
 | C13 Performance, polish, packaging | complete | `plans/13-release.md` |
 | C14 Client guide and release readiness | complete | `plans/14-guide.md` |
 | C15 Session continuity and community management | complete | `plans/15-session-continuity.md` |
-| C16 System-wide mute and deafen hotkeys (Windows) | in progress | `plans/16-global-hotkeys.md` |
+| C16 System-wide mute and deafen hotkeys (Windows) | complete; manual Windows smoke pending | `plans/16-global-hotkeys.md` |
 
 Each chunk has 3–5 tasks and must fit in one session. Only the current chunk
 file exists; later files are materialized from this index by their sessions.
@@ -457,11 +457,13 @@ New ADRs live in `docs/adr/`:
 - C14 is complete: the guide and implementation map describe this C++/Qt
   client, the non-goals are explicit, ADR 0009 is accepted, and the 0.1.0
   release checklist is ready. The tag is a human release action.
-- `make check` and `make voice-check` are green locally on macOS arm64 with 24
+- `make check` and `make voice-check` are green locally on macOS arm64 with 27
   tests each.
-- C16 adds rebindable system-wide mute and deafen hotkeys. The Windows backend
-  uses `RegisterHotKey` plus a native event filter, lives in `src/app/hotkeys`,
-  registers only while in voice, and is verified by a manual Windows smoke.
-  Linux and macOS report the feature as unavailable; ADR 0012 records why.
+- C16 is complete in code: rebindable mute and deafen hotkeys with a Hotkeys
+  settings page. The Windows backend uses `RegisterHotKey` plus a native event
+  filter, lives in `src/app/hotkeys`, and registers only while in voice. macOS
+  and Linux report the feature as unavailable. ADR 0012 records the decision.
+  The manual Windows smoke is the only remaining verification and is an owner
+  gate before the 0.1.0 tag.
 
 

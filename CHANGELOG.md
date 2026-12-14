@@ -73,6 +73,11 @@ No release has been tagged from this tree yet. The release process is in
   section 19 map now describe the C++20/Qt 6 Widgets client, non-goals are
   explicit, ADR 0009 records guide maintenance, and the 0.1.0 release checklist
   is complete. No release tag is created automatically.
+- C16 global voice hotkeys: rebindable mute and deafen shortcuts, a Hotkeys
+  settings page with a capture field, persisted bindings, and a Windows
+  `RegisterHotKey` backend that is active only while in voice and suspended
+  while Settings is open. macOS and Linux report the system-wide path as
+  unavailable through a null backend. ADR 0012 records the decision.
 
 ### Changed
 

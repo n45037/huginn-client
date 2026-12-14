@@ -43,7 +43,7 @@ pane shows a welcome page, and the composer and voice controls are disabled.
 | Region | Behavior |
 |---|---|
 | Menu bar | Huginn (About, Settings, Quit), Connection (Connect, Disconnect, Bookmarks), Nest (saved nests, Manage community), Tools (Identity, Audio settings, Open data folder), Help (Shortcuts, Report an issue). On macOS the first menu is the application menu. |
-| Toolbar | Large icons with labels below: Connect, Bookmarks, the member list toggle, the current nest, microphone mute, deafen, Settings. Bookmarks opens saved nests; the member list toggle folds the right pane; Settings opens the settings dialog with Appearance, Notifications, Voice, Identity, and About. Disabled controls explain why in a tooltip. |
+| Toolbar | Large icons with labels below: Connect, Bookmarks, the member list toggle, the current nest, microphone mute, deafen, Settings. Bookmarks opens saved nests; the member list toggle folds the right pane; Settings opens the settings dialog with Appearance, Notifications, Hotkeys, Voice, Identity, and About. Disabled controls explain why in a tooltip. |
 | Channel tree | Rooms in bold with an expander. Text channels with a `#` icon, voice channels with a speaker icon, unknown types with a generic icon. The topic is a second gray line, elided. Voice participants are nested rows under their channel. Unread counts sit at the right of text channels and turn bold on a mention. The selected row has a blue highlight. A single click on a voice channel joins it. |
 | Member list | The third pane at the right edge, opposite the channel tree. Group headers for Owner, Online (online, idle, dnd), and Offline; member names use the highest positioned assigned role color. Voice members show their channel and mute or deafen state, and speaking is rendered by the delegate. The pane can be folded from the View menu, the toolbar toggle, or Ctrl/Cmd+Shift+M, and remembers its visibility and width. |
 | Tabs | A Server tab, a Channel tab, then one tab per open text channel. Tabs are closable except the first two. An inactive tab with new messages shows a bold title and a count. |
@@ -154,6 +154,11 @@ Each message is one row:
   persists locally.
 - Notifications are opt-in, can be limited to mentions, and never fire for the
   active channel or the user's own messages.
+- Hotkeys has one capture row for mute and one for deafen. Click a field,
+  press a combination, and the portable form is shown; Escape cancels and
+  Backspace or Delete clears the binding. A system-wide checkbox is available
+  on Windows. The page reports unsupported platforms and registration
+  conflicts, and the same binding always drives the in-app shortcut.
 - Voice links to the audio dialog for devices, transmission mode, and the
   microphone test.
 - Identity shows the display name and the portable public key read-only. It
@@ -197,9 +202,14 @@ states. Required messages:
 | Leave voice | Ctrl+Shift+L | Cmd+Shift+L |
 | Push to talk (hold) | Ctrl+Space | Cmd+Space |
 
-The set is confirmed in C03 and listed in the Settings hotkeys page. Push-to-
-talk uses an in-application hotkey in the first release; a system-wide hotkey
-needs a platform-specific decision and is out of scope.
+These are the defaults. The mute and deafen bindings are rebindable in
+Settings → Hotkeys, and empty text disables a binding. On Windows the same
+bindings are registered system-wide while a voice channel is joined, so they
+work when another application has focus; holding a key produces one toggle.
+macOS and Linux currently use the bindings only while Huginn has focus, and the
+Settings page reports the system-wide feature as unavailable. Push-to-talk
+remains an in-application hold key; a system-wide push-to-talk path would need
+a different platform decision.
 
 ## Accessibility
 
@@ -223,10 +233,12 @@ C03 captures these states in both themes:
 7. Composer focused with a draft.
 8. Error banner while reconnecting.
 9. Settings, appearance page.
+10. Settings, hotkeys page.
 
 Each baseline is stored per platform under `tests/widgets/baselines/`.
 C03 commits the macOS baselines for the disconnected, connected (dark and
-light), and reconnecting states; C11 adds the voice-connected state. Run the widget test with
+light), and reconnecting states; C11 adds the voice-connected state; C16 adds
+the hotkeys settings page. Run the widget test with
 `HUGINN_UPDATE_BASELINES=1` on Linux and Windows to add those baselines; a
 missing platform baseline skips with an actionable message, and CI uploads
 mismatched screenshots as artifacts.
