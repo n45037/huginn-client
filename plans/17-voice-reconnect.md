@@ -45,7 +45,7 @@ the 30 s heartbeat.
   Clear the memory on explicit leave, stop, or a fatal voice error. Show a
   status message while rejoining.
 
-- [ ] **Task 4 — Tests.**
+- [x] **Task 4 — Tests.**
   Extend `tests/integration/test_gateway.cpp` for close reporting and
   resume-aware resync. Extend `tests/integration/test_session.cpp` for
   auto-rejoin, restored mute/deafen, one community sync on resume, and explicit

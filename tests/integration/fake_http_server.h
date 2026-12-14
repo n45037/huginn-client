@@ -70,6 +70,9 @@ public:
         });
     }
 
+    /// Every request path seen so far, in order.
+    QList<QString> paths;
+
 protected:
     void incomingConnection(qintptr handle) override {
         auto* socket = new QTcpSocket(this);
@@ -111,6 +114,7 @@ protected:
             }
             request.body = buffer->mid(bodyStart, contentLength);
             disconnect(socket, &QTcpSocket::readyRead, this, nullptr);
+            paths.append(request.path);
 
             Response response;
             const auto handler = routes_.constFind(request.method + ' ' + request.path.toUtf8());

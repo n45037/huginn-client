@@ -196,6 +196,9 @@ private slots:
     void sequenceGapReconnects();
     void authFailureStopsReconnect();
     void resumeTokenIsSentAfterDrop();
+    void closeIsReportedWithCodeAndReason();
+    void resumeDoesNotRequestResync();
+    void freshReadyRequestsResync();
     void unsupportedVersionIsFatal();
     void voiceSignalsRoundTrip();
 };
@@ -316,6 +319,50 @@ void GatewayTest::resumeTokenIsSentAfterDrop() {
     QTRY_COMPARE_WITH_TIMEOUT(gateway.identifies.size(), 2, 6000);
     QCOMPARE(gateway.identifies.at(1).value(QStringLiteral("resume_token")).toString(),
              QStringLiteral("resume-token-0123456789"));
+}
+
+void GatewayTest::closeIsReportedWithCodeAndReason() {
+    FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    huginn::gateway::GatewayClient client;
+    QSignalSpy lost(&client, &huginn::gateway::GatewayClient::connectionLost);
+    client.start(makeDiscovery(gateway.url()), makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 5000);
+
+    gateway.close(4008, QStringLiteral("heartbeat timeout"));
+    QTRY_COMPARE_WITH_TIMEOUT(lost.size(), 1, 5000);
+    QCOMPARE(lost.at(0).at(0).toInt(), 4008);
+    QCOMPARE(lost.at(0).at(1).toString(), QStringLiteral("heartbeat timeout"));
+    QCOMPARE(client.lastCloseCode(), 4008);
+    client.stop();
+}
+
+void GatewayTest::resumeDoesNotRequestResync() {
+    FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    huginn::gateway::GatewayClient client;
+    client.start(makeDiscovery(gateway.url()), makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 5000);
+    QSignalSpy resync(&client, &huginn::gateway::GatewayClient::resyncRequired);
+
+    gateway.close(4008, QStringLiteral("heartbeat timeout"));
+    QTRY_COMPARE_WITH_TIMEOUT(gateway.connections, 2, 6000);
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 6000);
+    QCOMPARE(gateway.identifies.at(1).value(QStringLiteral("resume_token")).toString(),
+             QStringLiteral("resume-token-0123456789"));
+    QCOMPARE(resync.count(), 0);
+    client.stop();
+}
+
+void GatewayTest::freshReadyRequestsResync() {
+    FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    huginn::gateway::GatewayClient client;
+    QSignalSpy resync(&client, &huginn::gateway::GatewayClient::resyncRequired);
+    client.start(makeDiscovery(gateway.url()), makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(client.state(), huginn::model::ConnectionState::Online, 5000);
+    QCOMPARE(resync.count(), 1);
+    client.stop();
 }
 
 void GatewayTest::unsupportedVersionIsFatal() {
