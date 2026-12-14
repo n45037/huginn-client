@@ -82,7 +82,9 @@ voice-check:
 	$(CTEST) --test-dir "$(VOICE_BUILD_DIR)" --output-on-failure
 
 live-test:
-	@echo "live-test: no disposable nest is configured; see docs/PROGRESS.md"; exit 1
+	$(CMAKE) $(CMAKE_FLAGS) -DHUGINN_VOICE=ON -B "$(VOICE_BUILD_DIR)"
+	$(CMAKE) --build "$(VOICE_BUILD_DIR)" --target test_live_nest
+	./scripts/live_test.sh "$(VOICE_BUILD_DIR)/test_live_nest"
 
 perf: build
 	./scripts/perf.sh "$(BUILD_DIR)/huginn-client"

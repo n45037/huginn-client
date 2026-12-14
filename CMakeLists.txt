@@ -289,6 +289,13 @@ if(HUGINN_BUILD_TESTS)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 
+    # Live smoke tests are not registered with ctest: `make live-test` boots a
+    # disposable nest with short-lived access tokens and runs this binary.
+    add_executable(test_live_nest tests/live/test_live_nest.cpp)
+    target_link_libraries(test_live_nest PRIVATE huginn-core Qt6::Test Qt6::WebSockets
+                              huginn-warnings)
+    target_include_directories(test_live_nest PRIVATE tests/live)
+
     add_executable(test_gateway tests/integration/test_gateway.cpp)
     target_link_libraries(test_gateway PRIVATE huginn-core Qt6::Test Qt6::WebSockets huginn-warnings)
     add_test(NAME test_gateway COMMAND test_gateway)
