@@ -101,7 +101,7 @@ public:
     [[nodiscard]] virtual QVector<VoiceDevice> outputDevices() = 0;
     virtual bool selectInputDevice(int index) = 0;
     virtual bool selectOutputDevice(int index) = 0;
-    [[nodiscard]] virtual std::unique_ptr<VoicePeer> createPeer(const VoicePeerConfig& config,
+    [[nodiscard]] virtual std::shared_ptr<VoicePeer> createPeer(const VoicePeerConfig& config,
                                                                 VoicePeerCallbacks callbacks) = 0;
     [[nodiscard]] virtual std::unique_ptr<MicrophoneTest>
     createMicrophoneTest(std::function<void(double)> level,

@@ -230,7 +230,7 @@ private:
     QDateTime lastTokenRefreshAttempt_;
     std::optional<api::ApiVoiceSession> voiceSession_;
     std::unique_ptr<voice::VoiceEngine> voiceEngine_;
-    std::unique_ptr<voice::VoicePeer> voicePeer_;
+    std::shared_ptr<voice::VoicePeer> voicePeer_;
     std::unique_ptr<voice::MicrophoneTest> microphoneTest_;
     QHash<QString, model::VoiceRoster> voiceRosters_;
     voice::TransmissionMode transmissionMode_ = voice::TransmissionMode::Continuous;

@@ -30,7 +30,7 @@ the 30 s heartbeat.
   1 s). Forward the signal through `SessionController` and log it from
   `src/app/main.cpp`. Never include tokens or SDP.
 
-- [ ] **Task 2 — Async voice control.**
+- [x] **Task 2 — Async voice control.**
   Split `WebRtcVoicePeer` into a caller-owned handle and a shared
   `WebRtcVoicePeer::State` that lives on the signaling thread. Every public
   `VoicePeer` method posts a task capturing the shared state; the destructor

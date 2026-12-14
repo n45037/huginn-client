@@ -27,7 +27,7 @@ public:
     [[nodiscard]] QVector<VoiceDevice> outputDevices() override { return {}; }
     bool selectInputDevice(int) override { return false; }
     bool selectOutputDevice(int) override { return false; }
-    [[nodiscard]] std::unique_ptr<VoicePeer> createPeer(const VoicePeerConfig&,
+    [[nodiscard]] std::shared_ptr<VoicePeer> createPeer(const VoicePeerConfig&,
                                                         VoicePeerCallbacks) override {
         return nullptr;
     }

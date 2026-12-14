@@ -251,7 +251,8 @@ private:
     std::function<void(double)> onLevel_;
 };
 
-class WebRtcVoicePeer final : public VoicePeer {
+class WebRtcVoicePeer final : public VoicePeer,
+                              public std::enable_shared_from_this<WebRtcVoicePeer> {
 public:
     WebRtcVoicePeer(webrtc::scoped_refptr<webrtc::PeerConnectionFactoryInterface> factory,
                     webrtc::Thread* signalingThread, VoicePeerConfig config,
@@ -266,86 +267,63 @@ public:
         mode_.store(config_.transmissionMode);
     }
 
-    ~WebRtcVoicePeer() override { close(); }
+    /// The caller must call `close()` before releasing the peer. Pending posts
+    /// hold a reference, so the object outlives every queued task.
+    ~WebRtcVoicePeer() override = default;
 
     void start() override {
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { startImpl(); });
-        }
+        post([this] { startImpl(); });
     }
 
     void setRemoteOffer(const QString& negotiationId, const QString& sdp) override {
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall(
-                [this, negotiationId, sdp] { setRemoteOfferImpl(negotiationId, sdp); });
-        }
+        post([this, negotiationId, sdp] { setRemoteOfferImpl(negotiationId, sdp); });
     }
 
     void setRemoteAnswer(const QString& negotiationId, const QString& sdp) override {
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall(
-                [this, negotiationId, sdp] { setRemoteAnswerImpl(negotiationId, sdp); });
-        }
+        post([this, negotiationId, sdp] { setRemoteAnswerImpl(negotiationId, sdp); });
     }
 
     void addRemoteCandidate(const QString& negotiationId, const QJsonObject& candidate) override {
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this, negotiationId, candidate] {
-                addRemoteCandidateImpl(negotiationId, candidate);
-            });
-        }
+        post(
+            [this, negotiationId, candidate] { addRemoteCandidateImpl(negotiationId, candidate); });
     }
 
     void setMuted(bool muted) override {
         muted_.store(muted);
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { applyLocalGate(); });
-        }
+        post([this] { applyLocalGate(); });
     }
 
     void setDeafened(bool deafened) override {
         deafened_.store(deafened);
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] {
-                applyLocalGate();
-                applyRemoteGateImpl();
-            });
-        }
+        post([this] {
+            applyLocalGate();
+            applyRemoteGateImpl();
+        });
     }
 
     void setServerMuted(bool muted) override {
         serverMute_.store(muted);
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { applyLocalGate(); });
-        }
+        post([this] { applyLocalGate(); });
     }
 
     void setServerDeafened(bool deafened) override {
         serverDeaf_.store(deafened);
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { applyRemoteGateImpl(); });
-        }
+        post([this] { applyRemoteGateImpl(); });
     }
 
     void setCanSpeak(bool canSpeak) override {
         canSpeak_.store(canSpeak);
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { applyCanSpeakImpl(); });
-        }
+        post([this] { applyCanSpeakImpl(); });
     }
 
     void setTransmissionMode(TransmissionMode mode) override {
         mode_.store(mode);
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { applyLocalGate(); });
-        }
+        post([this] { applyLocalGate(); });
     }
 
     void setPushToTalkActive(bool active) override {
         pushToTalkActive_.store(active);
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { applyLocalGate(); });
-        }
+        post([this] { applyLocalGate(); });
     }
 
     void setMicrophoneLevelCallback(std::function<void(double)> callback) override {
@@ -354,15 +332,28 @@ public:
     }
 
     void close() override {
-        if (closed_.exchange(true)) {
+        if (closed_.exchange(true) || signalingThread_ == nullptr) {
             return;
         }
-        if (signalingThread_ != nullptr) {
-            signalingThread_->BlockingCall([this] { closeImpl(); });
-        }
+        auto self = shared_from_this();
+        signalingThread_->PostTask([self] { self->closeImpl(); });
     }
 
 private:
+    /// Queues `task` on the signaling thread. The shared reference keeps the
+    /// peer alive and the closed flag ignores work queued after `close()`.
+    void post(std::function<void()> task) {
+        if (signalingThread_ == nullptr) {
+            return;
+        }
+        auto self = shared_from_this();
+        signalingThread_->PostTask([self, task = std::move(task)] {
+            if (!self->closed_.load()) {
+                task();
+            }
+        });
+    }
+
     void startImpl() {
         if (peer_ != nullptr) {
             return;
@@ -650,7 +641,12 @@ private:
             }
             const bool active = nowMs - lastVoiceMs_.load() <= 400;
             if (voiceActive_.exchange(active) != active && signalingThread_ != nullptr) {
-                signalingThread_->PostTask([this] { applyLocalGate(); });
+                auto self = shared_from_this();
+                signalingThread_->PostTask([self] {
+                    if (!self->closed_.load()) {
+                        self->applyLocalGate();
+                    }
+                });
             }
         }
     }
@@ -1088,12 +1084,12 @@ public:
         });
     }
 
-    [[nodiscard]] std::unique_ptr<VoicePeer> createPeer(const VoicePeerConfig& config,
+    [[nodiscard]] std::shared_ptr<VoicePeer> createPeer(const VoicePeerConfig& config,
                                                         VoicePeerCallbacks callbacks) override {
         if (factory_ == nullptr) {
             return nullptr;
         }
-        return std::make_unique<WebRtcVoicePeer>(factory_, signaling_thread_.get(), config,
+        return std::make_shared<WebRtcVoicePeer>(factory_, signaling_thread_.get(), config,
                                                  std::move(callbacks));
     }
 
