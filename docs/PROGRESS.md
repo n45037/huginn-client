@@ -1,10 +1,17 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-11 by OpenCode (C15 session continuity and community management)
+Updated: 2026-12-14 by OpenCode (C15 live smoke)
 
 ## Hand-off
 
-- **Last session:** 2026-12-11 — C15 session continuity and community
+- **Last session:** 2026-12-14 — C15 live verification. Added an automated
+  `make live-test` harness that boots a disposable local nest with 8-second
+  access tokens, registers two identities, exercises token refresh, room /
+  channel / role CRUD, permission denial, voice join, operator role assignment,
+  and the `SPEAK` renegotiation without a rejoin. The short-lived-token refresh
+  timer now refreshes at half a sub-two-minute token lifetime instead of
+  hot-looping. All checks are green and C15 is complete.
+- **Previous session:** 2026-12-11 — C15 session continuity and community
   management. Access tokens now refresh before expiry and after a gateway auth
   rejection, the member directory and roles stay live from gateway events, the
   member list is a foldable third pane, voice re-evaluates `SPEAK` without a
@@ -20,18 +27,16 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
   guide and release readiness. The C++/Qt guide, ADR 0009, and the 0.1.0
   checklist are complete.
 - **Current chunk:** C15 — Session continuity and community management.
-  **Status: implemented and green; live smoke test pending.**
-- **Exact next task:** run the C15 live smoke test against a disposable nest
-  with two identities: let an access token expire and confirm one refresh, rename
-  a channel through Nest → Manage community, join voice, change the role so the
-  member gains `SPEAK`, and confirm audio publishes without leaving. Record the
-  result here. Do not start a C16 chunk.
-- **Next:** C15 live verification, then 0.1.0 release review and tag.
+  **Status: complete; live smoke passed 2026-12-14.**
+- **Exact next task:** hand off for the human `v0.1.0` release review and tag.
+  Do not start a C16 chunk. The release is ready; tagging is an owner action.
+- **Next:** 0.1.0 release review and tag.
 - **C15 implementation:**
   - **Token lifecycle.** `SessionController` schedules a refresh one minute
-    before `access_expires_at`, serializes concurrent refreshes, retries a REST
-    request once after `401 token_expired`, and emits `tokensRefreshed`; the app
-    writes the rotated pair through `NestAuth::secretNameFor` +
+    before `access_expires_at`, or at half the lifetime when the token expires
+    within two minutes, serializes concurrent refreshes, retries a REST request
+    once after `401 token_expired`, and emits `tokensRefreshed`; the app writes
+    the rotated pair through `NestAuth::secretNameFor` +
     `serializeTokenPairJson`. `GatewayClient::updateTokens` and the auth-rejected
     path refresh and re-identify on a fresh socket. The refresh token rotates, so
     only one refresh may be in flight.
@@ -61,15 +66,24 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
   - **Tests.** Added `test_member_list_model`, `test_community_dialog`, session
     coverage for token refresh/re-identify, member/role/presence dispatch, CRUD
     request bodies and permission denial, and a main-window member-pane test.
-    Screenshot baselines were regenerated.
-- **Build/test:** `make lint` (121 source files), `make test` (26/26), and
-  `make voice-check` (26/26) are green on macOS arm64. `make docs-check` passes
-  with 40 Markdown files, 88 links, 21 guide sections, and protocol
-  `1.0.0-rc.2` pinned.
-- **Live smoke pending:** `make live-test` still reports that no disposable nest
-  is configured. The deployed nest at `https://huginn.mkfolder.dev` is the
-  candidate, but the live C15 checks need a GUI session, the owner keychain
-  identity, and a second member identity.
+    Screenshot baselines were regenerated. Added `test_live_nest` and
+    `scripts/live_test.sh`; `make live-test` boots a disposable nest with
+    8-second access tokens and runs the end-to-end smoke.
+- **Build/test:** `make lint` (123 source files), `make check` (26/26), and
+  `make voice-check` (26/26) are green on macOS arm64. `make live-test` passed
+  the disposable-nest smoke 3/3 in 5.4 s. `make docs-check` passes with 40
+  Markdown files, 88 links, 21 guide sections, and protocol `1.0.0-rc.2` pinned.
+- **Live smoke passed:** `make live-test` built `test_live_nest` with
+  `HUGINN_VOICE=ON`, booted a local nest on an ephemeral loopback port with
+  `access_token_ttl = "8s"`, and ran two generated identities. It verified:
+  the rotated token pair was persisted and parseable; an owner created a room,
+  a voice channel, and a role; the channel was renamed and slowmode changed; a
+  second member was denied room management and voice join; the operator CLI
+  granted `CONNECT`; the member reconnected and joined; the owner added `SPEAK`
+  and the member renegotiated without leaving (a fresh offer/answer signal
+  arrived); and cleanup deleted the test role, channel, and room. Nest log:
+  `build/live/nest.log`. The test asserts signaling, not audible audio; the
+  media path was already confirmed manually between two machines.
 - **Known traps:**
   - `member.remove` is applied and deletes the cached row, but the pinned spec
     notes the nest may not produce it yet; do not treat its absence as a client
@@ -90,7 +104,10 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
   - The community dialog ignores community updates that do not change rooms,
     channels, or roles, so presence and member events cannot overwrite an
     in-progress edit.
-- **Next:** run the live smoke, then 0.1.0 release review and tag.
+  - `make live-test` needs `../nest/bin/nest` (build it with `make build` in
+    the nest repository) and wipes `build/live` on every run. Its 8-second
+    access tokens refresh several times during the smoke by design; that is the
+    short-lifetime path, not a loop bug.
 - **Previous release state:** release run `48787286972` is green on all three
   platforms. The Windows artifact is
   `huginn-client-0.1.0-windows-x86_64.zip`, 61 MB, 85 files, SHA-256
@@ -424,15 +441,15 @@ Updated: 2026-12-11 by OpenCode (C15 session continuity and community management
 - **One text channel at a time.** The tabs are still the server/channel pair;
   per-channel tabs arrive with the chat polish. No message edit/delete, pagination
   beyond the latest page, or unread marker yet.
-- **No member/role UI.** The data is fetched and cached; the member list and
-  role colors arrive with the chat/profile work.
-- **The session-thread lifecycle has no dedicated long-running test.** The app
+- **Session-thread lifecycle has no dedicated long-running test.** The app
   start/stop path and `test_session`'s thread case exercise it; a later chunk
   can add a stress/reconnect test.
 - **Reconnect state is in memory only.** Resume tokens and the last sequence
   are lost on restart, so a restart always starts a fresh gateway session.
-- **Live suite.** No disposable nest/flock was available, so `make live-test`
-  was not run. The fake in-process servers cover discovery, auth, and flock.
+- **The live suite covers one disposable nest, not a flock.** `make live-test`
+  boots a local nest and covers auth, refresh, community CRUD, permissions, and
+  voice signaling. Directory search still relies on in-process flock fakes; add
+  a disposable flock when the harness grows one.
 - **The vault is not unlockable without its passphrase.** There is no reset; the
   recovery phrase is the only backup.
 - **Keychain sync and reset policy are not implemented.** Losing the keychain
@@ -661,7 +678,7 @@ make headers-check
 make spec-check
 make sync-spec
 make perf                       # startup probe median
-make live-test                  # fails until C07, by design
+make live-test                  # boot a disposable nest and run test_live_nest
 make package                    # release build with voice + dist archive
 ```
 
@@ -724,7 +741,7 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C15 implemented + green, origin on GitHub |
+| Git repository | `main`, C15 complete + green, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
@@ -734,11 +751,11 @@ ctest --test-dir build/voice --output-on-failure
 | Voice | REST lifecycle, polite libwebrtc peer, dynamic `setCanSpeak`, audio controls, per-channel roster, device selection, voice UI |
 | UI | themed shell, member list pane, community management dialog, onboarding, identity, connect, voice strip and audio dialog |
 | Performance | shell first frame 111 ms Debug / 110 ms release; packaged archive 33 MB |
-| Tests | 13 unit + 6 integration + 7 widget targets, CTest, offscreen; token refresh, live community, member pane, community dialog, voice, settings, identity, and gateway heartbeat regressions covered |
+| Tests | 13 unit + 6 integration + 7 widget targets, CTest, offscreen; token refresh, live community, member pane, community dialog, voice, settings, identity, and gateway heartbeat regressions covered; `test_live_nest` runs through `make live-test` |
 | CI | three-platform check, docs, contract; manual voice-spike job |
 | Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001/0002/0003 |
-| Current chunk | C15 implemented; live smoke pending |
-| Next | C15 live smoke, then 0.1.0 human tag |
+| Current chunk | C15 complete; live smoke passed 2026-12-14 |
+| Next | 0.1.0 release review and human tag |
 
 ## Chunk status
 
@@ -759,9 +776,25 @@ ctest --test-dir build/voice --output-on-failure
 | C12 Settings, notifications, bookmarks | complete | `bbcb480` |
 | C13 Performance, polish, packaging | complete | `1bf9086` |
 | C14 Client guide and release readiness | complete | `6204141` |
-| C15 Session continuity and community management | implemented; live smoke pending | C15 commits |
+| C15 Session continuity and community management | complete; live smoke passed 2026-12-14 | `7330dc7` |
 
 ## Session log (newest first)
+
+### 2026-12-14 — C15 live smoke and short-TTL refresh fix
+- Added `tests/live/test_live_nest.cpp` and `scripts/live_test.sh`. The script
+  boots a disposable local nest with an 8-second access-token TTL, two generated
+  identities, open registration, and voice enabled; `make live-test` builds the
+  voice target and runs the smoke.
+- The smoke verifies proactive refresh and secure-store persistence, owner
+  room/channel/role create + rename + delete, member permission denial, operator
+  `CONNECT` assignment, voice join, `SPEAK` grant, and renegotiation without a
+  rejoin. It passed 3/3 in 5.4 s on macOS arm64.
+- Changed `SessionController::scheduleTokenRefresh` to refresh at half the
+  lifetime for tokens expiring within two minutes, preventing a one-second
+  hot loop against nests that issue very short access tokens.
+- `make check` and `make voice-check` pass 26/26; `make docs-check` passes with
+  40 Markdown files, 88 links, 21 guide sections, and protocol `1.0.0-rc.2`.
+- Code commits: `f05dbb9` (refresh timing) and `7330dc7` (live harness).
 
 ### 2026-12-11 — C15 session continuity and community management
 - Added single-flight token refresh one minute before expiry, one retry after
@@ -785,8 +818,8 @@ ctest --test-dir build/voice --output-on-failure
   all screenshot baselines.
 - `make check` and `make voice-check` pass 26/26 tests. `make docs-check` passes
   with 40 Markdown files and 88 links.
-- Live smoke against the deployed nest is still pending; see the hand-off for
-  the exact steps.
+- Live smoke against the deployed nest was pending at that hand-off; it was
+  completed against a disposable nest on 2026-12-14 (see above).
 
 ### 2026-12-11 — Windows release package runtime DLLs
 - Fixed `scripts/package.sh` to copy `build-release/*.dll` into the Windows

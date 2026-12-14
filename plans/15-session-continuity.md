@@ -1,6 +1,6 @@
 # C15 — Session continuity and community management
 
-Status: implemented; live smoke pending
+Status: complete; live smoke passed 2026-12-14
 Goal: keep long-lived sessions authenticated, keep the member directory live,
 make voice joins reliably capture the microphone, and let owners and permitted
 members manage rooms, channels, and roles from the client.
@@ -90,18 +90,23 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   room/channel/role REST bodies; permission denial; gateway re-identify.
 - Widgets: member pane toggle and data, community dialog forms and signals,
   screenshot baselines.
-- Live: connect to a disposable nest, let the access token expire, rename a
-  channel, and join voice with a member whose role gained `SPEAK`.
+- Live: `make live-test` booted a disposable nest with 8-second access tokens
+  and two generated identities. The smoke passed: the rotated pair was stored,
+  the owner created/renamed/deleted a room, voice channel, and role, the second
+  member was denied management and voice until the operator granted `CONNECT`,
+  and adding `SPEAK` produced a fresh offer/answer without a rejoin. The test
+  asserts signaling; audible audio was previously confirmed manually between
+  two machines.
 
 ## Known gaps
 
 - Member role assignment and channel permission overwrites are not in the
-  pinned protocol; the dialog only edits role permissions.
+  pinned protocol; the dialog only edits role permissions. The live test uses
+  the nest operator CLI for the one assignment it needs.
 - Voice/video channels share the voice join path; video publishing remains a
   future chunk.
-- The live smoke test needs a disposable nest and two identities. Automated
-  unit, integration, widget, screenshot, and voice builds are green; the live
-  run against the deployed nest is still pending.
+- `make live-test` needs `../nest/bin/nest` and covers one nest, not a flock.
+  Directory search still relies on the in-process flock fakes.
 
 ## Stop rule
 
