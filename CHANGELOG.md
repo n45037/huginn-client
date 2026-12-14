@@ -79,6 +79,17 @@ No release has been tagged from this tree yet. The release process is in
   while Settings is open. macOS and Linux report the system-wide path as
   unavailable through a null backend. ADR 0012 records the decision.
 
+### Fixed
+
+- C17 voice reconnect recovery: media control no longer blocks the session
+  thread that owns the gateway socket, so voice work cannot starve gateway
+  reads and heartbeat acknowledgements. Gateway closes, resumes, and session
+  stalls are logged. A fresh `READY` resyncs once; a resumed session does not
+  clear the cache, and the client rejoins the last voice channel with its self
+  mute/deafen state after a reconnect. Trickled ICE candidates are no longer
+  discarded when the negotiation id has moved on; the ufrag decides staleness.
+  ADR 0013 records the decision.
+
 ### Changed
 
 - The client is now the native, TeamSpeak-style C++/Qt application. The retired

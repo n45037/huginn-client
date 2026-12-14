@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C17 in progress; the Windows hotkey smoke and 0.1.0 tag are pending
+Status: C01–C17 complete; the Windows hotkey smoke and 0.1.0 tag are pending
 Updated: 2026-12-14
 Repository: `huginn-client`
 
@@ -357,7 +357,7 @@ ADR 0009 records the maintenance rule.
 | C14 Client guide and release readiness | complete | `plans/14-guide.md` |
 | C15 Session continuity and community management | complete | `plans/15-session-continuity.md` |
 | C16 System-wide mute and deafen hotkeys (Windows) | complete; manual Windows smoke pending | `plans/16-global-hotkeys.md` |
-| C17 Non-blocking voice control and reconnect recovery | in progress | `plans/17-voice-reconnect.md` |
+| C17 Non-blocking voice control and reconnect recovery | complete; live audio smoke pending | `plans/17-voice-reconnect.md` |
 
 Each chunk has 3–5 tasks and must fit in one session. Only the current chunk
 file exists; later files are materialized from this index by their sessions.
@@ -466,5 +466,10 @@ New ADRs live in `docs/adr/`:
   and Linux report the feature as unavailable. ADR 0012 records the decision.
   The manual Windows smoke is the only remaining verification and is an owner
   gate before the 0.1.0 tag.
+- C17 is complete in code: voice control posts to the libwebrtc signaling
+  thread instead of blocking the gateway thread, gateway diagnostics report
+  close codes, resume state, and stalls, and the client rejoins the previous
+  voice channel after a reconnect. A resumed session no longer refetches the
+  community. ADR 0013 records the decision. A human audio smoke is pending.
 
 

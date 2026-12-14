@@ -21,6 +21,7 @@ history and are not copied; they are reachable in the archived
 | [0010](0010-session-thread-timing.md) | Session-thread move deferred to C08 | C07 | accepted |
 | [0011](0011-session-thread-c09.md) | Session-thread move lands with ClientService in C09 | C08 | accepted |
 | [0012](0012-global-hotkeys.md) | System-wide voice hotkeys with Win32 RegisterHotKey | C16 | accepted |
+| [0013](0013-voice-control-thread.md) | Voice control never blocks the session thread | C17 | accepted |
 
 ## Format
 

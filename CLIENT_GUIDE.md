@@ -547,6 +547,11 @@ at 60 seconds. Refresh the REST access token through `/api/v1/auth/refresh`
 before reconnecting when the token is expired; do not send a new `IDENTIFY` on
 the same socket.
 
+The reference client refetches the community only when `READY.resumed` is
+false. After a reconnect it rejoins the last voice channel with the previous
+self mute/deafen state, because the nest ends the media session when the
+gateway connection closes. Rejoining is a client policy, not a protocol rule.
+
 **Close codes.** `4002` and `4010` require re-authentication and must not be
 auto-retried. `4001` means an unsupported version; show an upgrade path.
 `4000`, `4003`, `1009`, and unknown `4xxx` codes are not hot-looped. `4004`,

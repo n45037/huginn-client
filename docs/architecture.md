@@ -152,6 +152,11 @@ sequence for the life of the process.
 `VOICE_SIGNAL` is unsequenced: it never enters the sequence gate or the resume
 buffer. Every frame is validated before it reaches the voice layer.
 
+Close codes, the close reason, reconnect scheduling, the resume flag, sequence
+gaps, and session-thread stalls above one second are reported through
+`GatewayClient::diagnostic` and logged by the app. A fresh `READY` clears the
+cached community once; a resumed `READY` does not.
+
 ## Local cache and chat
 
 `src/core/store` owns one SQLite database per data directory. Migrations are
@@ -190,12 +195,19 @@ server signals back into the peer. It owns self mute/deafen, transmission
 mode, the voice roster from `voice.state`/`voice.speaking`, and the C11-facing
 signals.
 
-The peer connection runs on the engine's signaling thread. The audio device
-module is created, enumerated, and released on the engine's worker thread, so
-device selection and teardown satisfy libwebrtc's thread checks. The peer is
-the polite WebRTC endpoint: glare rolls back the local offer, answers the
-server, and reoffers. A gateway disconnect, a move, a fatal signal, or an
-explicit leave tears the peer down. Sessions are never resumed.
+The peer connection runs on the engine's signaling thread. Every `VoicePeer`
+method posts a task to that thread and returns; the peer is held through a
+shared reference so queued work outlives the caller, and `close()` posts the
+teardown. The session thread that owns the gateway socket therefore never blocks
+on libwebrtc (ADR 0013). The audio device module is created, enumerated, and
+released on the engine's worker thread, so device selection and teardown satisfy
+libwebrtc's thread checks. The peer is the polite WebRTC endpoint: glare rolls
+back the local offer, answers the server, and reoffers.
+
+A gateway disconnect tears the peer down and the controller remembers the
+channel and self mute/deafen state. On the next `Online` it rejoins that channel
+automatically. A fresh `READY` triggers one community resync before the rejoin;
+a resumed session uses the gateway replay and does not refetch the community.
 
 The session controller keeps a roster per channel, applies `voice.state` and
 `voice.speaking` to it, and persists the transmission mode and device GUIDs in

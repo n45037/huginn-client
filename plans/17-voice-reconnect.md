@@ -51,7 +51,7 @@ the 30 s heartbeat.
   auto-rejoin, restored mute/deafen, one community sync on resume, and explicit
   leave cancelling the restore. Keep `make check` and `make voice-check` green.
 
-- [ ] **Task 5 — Docs and verification.**
+- [x] **Task 5 — Docs and verification.**
   Add ADR 0013, update `docs/architecture.md`, `docs/PLAN.md`,
   `CHANGELOG.md`, and `CLIENT_GUIDE.md` if third-party behavior changes. Run
   `make check`, `make voice-check`, and `make live-test`; record the result and

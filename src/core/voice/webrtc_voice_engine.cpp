@@ -586,11 +586,11 @@ private:
         if (peer_ == nullptr) {
             return;
         }
-        if (!negotiationId.isEmpty() && !activeNegotiationId_.isEmpty() &&
-            negotiationId != activeNegotiationId_) {
-            // A candidate for a stale negotiation is discarded, not fatal.
-            return;
-        }
+        // Candidates are applied even when the negotiation id has moved on:
+        // the ufrag in the candidate line lets libwebrtc reject stale
+        // generations safely. Dropping by id loses valid candidates during a
+        // polite glare, where both sides reoffer.
+        Q_UNUSED(negotiationId);
         const QString sdpMid = candidate.value(QStringLiteral("sdp_mid")).toString();
         const int sdpLine = candidate.value(QStringLiteral("sdp_mline_index")).toInt();
         const QString value = candidate.value(QStringLiteral("candidate")).toString();

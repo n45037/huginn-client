@@ -1,88 +1,83 @@
 # PROGRESS.md — Huginn Client
 
-Updated: 2026-12-14 by OpenCode (C16 global hotkeys)
+Updated: 2026-12-14 by OpenCode (C17 voice reconnect)
 
 ## Hand-off
 
-- **Last session:** 2026-12-14 — C16 system-wide mute/deafen hotkeys. The owner
-  explicitly authorized C16 before the `v0.1.0` tag, overriding the previous
-  hand-off. Code, tests, and docs are complete on macOS arm64. The Windows
-  manual smoke has not run; this host cannot execute Win32 hotkeys.
-- **Current chunk:** C16 — System-wide mute and deafen hotkeys (Windows).
-  **Status: complete in code; manual Windows smoke pending.**
-- **Exact next task:** run the manual Windows smoke below, record the result
-  here, then hand off for the human `v0.1.0` review and tag. Do not start a
-  Linux hotkey chunk (C17 candidate) unless the owner asks.
-- **C16 implementation:**
-  - **Model and persistence.** `src/model/hotkeys.*` defines the action enum,
-    bindings, defaults, and the platform-neutral validity rule. Bindings are
-    portable `QKeySequence` text in `QSettings` (`hotkeys/toggle_mute`,
-    `hotkeys/toggle_deafen`, `hotkeys/system_wide`). The app normalizes text,
-    falls back to the default for corrupt values, and treats empty text as a
-    deliberately disabled binding.
-  - **Service and backends.** `HotkeyService` applies the policy: registered
-    only while in voice, enabled by the preference, and suspended while
-    Settings is open. It normalizes bindings, rejects duplicates, reports
-    registration failures, and forwards native `activated` signals to
-    `MainWindow::triggerHotkey`. `src/app/hotkeys/windows_hotkey_backend.cpp`
-    calls `RegisterHotKey(nullptr, id, mods | MOD_NOREPEAT, vk)` on the GUI
-    thread, consumes `WM_HOTKEY` through `QAbstractNativeEventFilter`, treats
-    `ERROR_HOTKEY_ALREADY_REGISTERED` as an application conflict, and
-    unregisters on rebind, suspend, leave, disable, and destruction. macOS and
-    Linux compile `null_hotkey_backend.cpp`.
-  - **UI.** The Settings dialog has a Hotkeys tab with capture fields for mute
-    and deafen, a system-wide checkbox, support/conflict status, and immediate
-    persistence. `HotkeyCaptureEdit` records one chord, rejects modifier-only,
-    Win-key, Shift-only, multi-step, and unmapped combinations, and supports
-    Escape (cancel) and Backspace/Delete (clear). Help → Keyboard shortcuts
-    reads the live bindings. The page has a macOS screenshot baseline.
-  - **Tests.** `test_hotkeys` covers the mapping table, validation, preference
-    round-trip, service lifecycle (active, suspend/resume, rebind, duplicate,
-    conflict, disabled switch, unsupported backend, activation callback).
-    `test_settings_dialog` covers values, capture accept/reject, the
-    system-wide toggle, unsupported platforms, and the screenshot baseline.
-    `test_main_window` covers hotkey toggles and moved or cleared in-app
-    shortcuts.
-- **Build/test:** `make lint` (135 source files), `make check` (27/27), and
-  `make voice-check` (27/27) are green on macOS arm64. `make docs-check` passes
-  with 42 Markdown files, 89 links, 21 guide sections, and protocol
-  `1.0.0-rc.2`. The macOS `settings-hotkeys-dark.png` baseline was generated and
-  re-verified.
-- **Manual Windows smoke (owner gate, not yet run):**
-  1. Build a voice-enabled Windows client against a reachable nest and join a
-     voice channel.
-  2. Focus another application and press `Ctrl+Shift+U`; the nest receives
-     `PATCH /voice`, and the toolbar and voice strip follow. Repeat with
-     `Ctrl+Shift+D`.
-  3. Hold each key: exactly one toggle, no repeat.
-  4. Open Settings → Hotkeys, rebind mute to e.g. `Ctrl+Alt+M`, close, and
-     confirm both the in-app and system-wide paths use it. Clear the binding and
-     confirm the in-app shortcut is gone.
-  5. Have another application own the combination; confirm the status bar says
-     it is in use, the in-app shortcut still works, and the client does not
-     crash. Leave voice and confirm the keys are released (another application
-     can claim them); quit and confirm release.
-  6. On macOS and Linux confirm the Hotkeys page reports the system-wide
-     feature as unavailable and nothing is registered.
+- **Last session:** 2026-12-14 — C17 non-blocking voice control and reconnect
+  recovery. Voice control no longer blocks the session thread that owns the
+  gateway socket, a successful resume no longer clears and refetches the
+  community, and the client rejoins the last voice channel after a reconnect.
+  All automated checks are green on macOS arm64. The live audio smoke is an
+  owner action; this host has no second participant and no Windows audio.
+- **Current chunk:** C17 — Non-blocking voice control and reconnect recovery.
+  **Status: complete in code; manual audio smoke pending.**
+- **Exact next task:** run the manual smoke below on macOS and Windows, record
+  the result here, then hand off for the human `v0.1.0` review. C18 (ICE
+  restart, candidate queueing, one negotiation in flight) is not started. The
+  nest-side close logging and slow-reader policy are a separate
+  `huginn-nest` session.
+- **C17 implementation:**
+  - **Diagnostics.** `GatewayClient` emits `connectionLost(code, reason)` and
+    `diagnostic(message)` for closes, reconnect scheduling, the READY resume
+    flag, sequence gaps, and session-thread stalls. A 250 ms precise timer
+    reports lateness above 1 s. `SessionController::diagnostic` forwards them
+    and `src/app/main.cpp` logs each line as `session: ...`. Tokens, SDP, and
+    message bodies are never included.
+  - **Async media control.** `VoiceEngine::createPeer` returns
+    `std::shared_ptr<VoicePeer>`. `WebRtcVoicePeer` is held by a shared
+    reference; every public call posts a task to the signaling thread, and
+    `close()` posts the teardown. Tasks queued after close are ignored. The
+    engine destructor drains the signaling queue before stopping the threads, so
+    a pending close runs before the factory is released.
+  - **Candidate fix.** Trickled candidates are applied even when the
+    negotiation id has moved on. The previous id filter dropped every valid
+    candidate during a polite glare once callers stopped blocking; libwebrtc's
+    ufrag check now decides staleness.
+  - **Resume-aware resync.** `resyncRequired` fires only when
+    `READY.resumed == false`. `SessionController` no longer syncs on every
+    `Online`; a fresh connection clears the cache once and fetches once, a
+    resumed connection fetches nothing.
+  - **Voice restore.** When the gateway leaves `Online`, the controller stores
+    the channel and self mute/deafen, drops the peer, and emits `voiceLeft`.
+    On the next `Online` it waits for an in-flight resync, then performs the
+    voice join directly and emits `voiceReconnecting`, which the app shows in
+    the status bar. Explicit leave, stop, or a fatal voice error clears the
+    stored state. The restore is attempted once.
+- **Build/test:** `make check` 27/27 and `make voice-check` 27/27 are green on
+  macOS arm64. `make live-test` passed the disposable-nest smoke 3/3 in 5.1 s
+  (two identities, token refresh, CRUD, permission denial, voice join, SPEAK
+  renegotiation). `make lint` reports 135 source files with the AGPL header and
+  clean module boundaries. `make docs-check` passes with 44 Markdown files, 90
+  links, 21 guide sections, and protocol `1.0.0-rc.2`.
+- **Manual smoke (owner action, not yet run):**
+  1. Join a voice channel on the macOS build and on the Windows build.
+  2. Force a gateway drop (for example restart the nest's gateway or briefly
+     cut the network). The status bar shows `Voice reconnecting…`, the client
+     rejoins the same channel, and mute/deafen match the state before the drop.
+  3. Confirm the log shows one `session: gateway closed: code=...` line, one
+     `session: gateway ready: resumed=...` line, and no repeated
+     `session thread stalled` lines during normal use.
+  4. With two clients, mute, deafen, and role changes must still reach the
+     nest while voice is connected.
+  5. Re-run the outstanding C16 Windows hotkey smoke from the previous
+     hand-off. Both smokes are owner gates before the `v0.1.0` tag.
 - **Known traps:**
-  - The Windows backend is selected only by CMake `if(WIN32)`; the null backend
-    must keep compiling on macOS and Linux.
-  - Qt may deliver `WM_HOTKEY` as `windows_dispatcher_MSG` or
-    `windows_generic_MSG`; the filter accepts both.
-  - `RegisterHotKey` IDs are per-thread and must stay in `0x0000`–`0xBFFF`.
-  - Shift-only global bindings are rejected on purpose; they would steal normal
-    typing. Meta/Win chords are rejected because Windows reserves them.
-  - Global registration is key-down only and `MOD_NOREPEAT` prevents repeats.
-    There is no system-wide push-to-talk; that needs a different hook or portal.
-  - The Settings dialog is suspended from global hotkeys around its blocking
-    `exec()`; do not remove that pairing or the capture field cannot receive
-    chords that are currently registered.
-  - Qt's `CTRL` maps to Command on macOS. The in-app defaults still display as
-    Cmd+Shift+U/D there; the system-wide path is Windows-only.
-  - `settings-hotkeys-dark.png` is a macOS baseline. Missing platform baselines
-    skip on Linux and Windows; regenerate with `HUGINN_UPDATE_BASELINES=1`.
-- **Open questions / protocol gaps:** none. Hotkeys are a client-only feature;
-  no protocol change is needed and the pinned spec is unchanged.
+  - Do not reintroduce `BlockingCall` on a `VoicePeer` path. It stops gateway
+    reads and was the cause of the 1–2 s reconnect loop.
+  - `close()` is the only task that runs after the closed flag is set; all
+    other posts are dropped. Keep it that way or teardown races return.
+  - The peer must be closed before the engine is released; the engine's
+    blocking factory release is what drains the final close task.
+  - `communityResyncing_` defers the voice restore. Do not remove the guard or
+    a fresh reconnect can decide `SPEAK` from an empty role snapshot.
+  - A resume never emits `resyncRequired`. Tests that expect a community fetch
+    after every reconnect are wrong for this contract.
+  - The nest still ends the media session when the gateway socket closes and
+    still logs no close line. The client sees an abnormal close (code 0) in
+    that case.
+- **Open questions / protocol gaps:** none. The candidate and reconnect
+  behavior is client-local; the pinned spec is unchanged.
 
 ## Previous hand-off (C15, before C16)
 
@@ -825,22 +820,22 @@ ctest --test-dir build/voice --output-on-failure
 
 | Item | State |
 |---|---|
-| Git repository | `main`, C16 complete + green, origin on GitHub |
+| Git repository | `main`, C17 complete + green, origin on GitHub |
 | Protocol snapshot | `1.0.0-rc.2`, source and manifest SHA-256 recorded |
 | Build system | CMake 3.25 + Ninja + vcpkg manifest + Qt 6.12.1 |
 | Application | window, `--version`, `--help`, About, status bar |
 | Config | TOML + environment overrides, validation |
 | Logging | stderr with redaction; WebRTC logs at warning |
 | Crash log | version, time, signal; 0600 in a 0700 data directory |
-| Voice | REST lifecycle, polite libwebrtc peer, dynamic `setCanSpeak`, audio controls, per-channel roster, device selection, voice UI |
+| Voice | REST lifecycle, polite libwebrtc peer, async signaling-thread control, reconnect rejoin with restored mute/deafen, dynamic `setCanSpeak`, audio controls, roster, device selection, voice UI |
 | Hotkeys | rebindable in-app mute/deafen; Windows system-wide while in voice; null backend elsewhere; Settings → Hotkeys page |
 | UI | themed shell, member list pane, community management dialog, onboarding, identity, connect, voice strip and audio dialog, hotkey capture |
 | Performance | shell first frame 111 ms Debug / 110 ms release; packaged archive 33 MB |
-| Tests | 14 unit + 6 integration + 7 widget targets, CTest, offscreen; token refresh, live community, member pane, community dialog, voice, hotkeys, settings, identity, and gateway heartbeat regressions covered; `test_live_nest` runs through `make live-test` |
+| Tests | 14 unit + 6 integration + 7 widget targets, CTest, offscreen; token refresh, live community, member pane, community dialog, voice reconnect, candidate negotiation, hotkeys, settings, identity, and gateway close/heartbeat regressions covered; `test_live_nest` runs through `make live-test` |
 | CI | three-platform check, docs, contract; manual voice-spike job |
-| Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001–0012 |
-| Current chunk | C16 complete in code; manual Windows smoke pending |
-| Next | Windows hotkey smoke, then 0.1.0 release review and human tag |
+| Docs | PLAN, PROGRESS, architecture, security, performance, UI, release, ADR 0001–0013 |
+| Current chunk | C17 complete in code; manual audio and Windows hotkey smokes pending |
+| Next | Owner smokes, then 0.1.0 release review and human tag |
 
 ## Chunk status
 
@@ -863,8 +858,24 @@ ctest --test-dir build/voice --output-on-failure
 | C14 Client guide and release readiness | complete | `6204141` |
 | C15 Session continuity and community management | complete; live smoke passed 2026-12-14 | `7330dc7` |
 | C16 System-wide mute and deafen hotkeys (Windows) | complete in code; manual Windows smoke pending | C16 commits |
+| C17 Non-blocking voice control and reconnect recovery | complete in code; manual audio smoke pending | C17 commits |
 
 ## Session log (newest first)
+
+### 2026-12-14 — C17 voice control and reconnect recovery
+- Made every `VoicePeer` call post to the libwebrtc signaling thread instead of
+  blocking the session thread; the peer is shared so queued work outlives the
+  caller. Removed the negotiation-id candidate filter that dropped all valid
+  candidates during a polite glare.
+- Added gateway close, resume, reconnect, and session-thread stall diagnostics,
+  forwarded to the app log without tokens or message bodies.
+- Emit `resyncRequired` only for a non-resumed READY; a fresh connection syncs
+  the community once. The client remembers the voice channel and self
+  mute/deafen and rejoins after `Online`, showing a status message.
+- `make check` and `make voice-check` pass 27/27; `make live-test` passes 3/3;
+  `make docs-check` passes with 44 Markdown files and 90 links.
+- Owner action pending: the manual audio smoke and the C16 Windows hotkey
+  smoke listed in the hand-off.
 
 ### 2026-12-14 — C16 system-wide mute and deafen hotkeys
 - Added the QtCore-only binding model and validation, Win32 modifier and
