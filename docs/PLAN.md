@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Client
 
-Status: C01–C15 complete; 0.1.0 is ready for a human tag
+Status: C01–C15 complete, C16 in progress; the 0.1.0 tag is pending
 Updated: 2026-12-14
 Repository: `huginn-client`
 
@@ -270,6 +270,8 @@ Details are in [`ui-design.md`](ui-design.md).
 - Echo cancellation, noise suppression, and gain control from the engine.
 - Transmission modes: continuous, voice activity, push-to-talk.
 - Mute, deafen, server mute, server deafen, speaking indicators.
+- Rebindable system-wide mute and deafen hotkeys on Windows (C16); in-app
+  shortcuts remain the fallback everywhere.
 - Per-user volume is local and saved in settings.
 - Device selection and a microphone test.
 - Sessions are never resumed; reconnect and join again.
@@ -354,6 +356,7 @@ ADR 0009 records the maintenance rule.
 | C13 Performance, polish, packaging | complete | `plans/13-release.md` |
 | C14 Client guide and release readiness | complete | `plans/14-guide.md` |
 | C15 Session continuity and community management | complete | `plans/15-session-continuity.md` |
+| C16 System-wide mute and deafen hotkeys (Windows) | in progress | `plans/16-global-hotkeys.md` |
 
 Each chunk has 3–5 tasks and must fit in one session. Only the current chunk
 file exists; later files are materialized from this index by their sessions.
@@ -456,5 +459,9 @@ New ADRs live in `docs/adr/`:
   release checklist is ready. The tag is a human release action.
 - `make check` and `make voice-check` are green locally on macOS arm64 with 24
   tests each.
+- C16 adds rebindable system-wide mute and deafen hotkeys. The Windows backend
+  uses `RegisterHotKey` plus a native event filter, lives in `src/app/hotkeys`,
+  registers only while in voice, and is verified by a manual Windows smoke.
+  Linux and macOS report the feature as unavailable; ADR 0012 records why.
 
 
