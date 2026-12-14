@@ -944,19 +944,37 @@ void MainWindow::openBookmarksDialog(const huginn::model::BookmarkList& bookmark
 }
 
 void MainWindow::openSettingsDialog(const QString& theme, bool desktopNotifications,
-                                    bool mentionsOnly, const QString& publicKey,
-                                    const QString& displayName) {
+                                    bool mentionsOnly, const huginn::model::HotkeysState& hotkeys,
+                                    const QString& publicKey, const QString& displayName) {
     if (voiceAudioDialog_ != nullptr) {
         return;
     }
-    huginn::ui::SettingsDialog dialog(theme, desktopNotifications, mentionsOnly, publicKey,
+    huginn::ui::SettingsDialog dialog(theme, desktopNotifications, mentionsOnly, hotkeys, publicKey,
                                       displayName, aboutText_, transmissionMode_, this);
     connect(&dialog, &huginn::ui::SettingsDialog::themeChanged, this, &MainWindow::themeChanged);
     connect(&dialog, &huginn::ui::SettingsDialog::notificationSettingsChanged, this,
             &MainWindow::notificationSettingsChanged);
+    connect(&dialog, &huginn::ui::SettingsDialog::hotkeyBindingsChanged, this,
+            &MainWindow::hotkeyBindingsChanged);
+    connect(&dialog, &huginn::ui::SettingsDialog::systemWideHotkeysChanged, this,
+            &MainWindow::systemWideHotkeysChanged);
     connect(&dialog, &huginn::ui::SettingsDialog::audioSettingsRequested, this,
             &MainWindow::audioSettingsRequested);
     dialog.exec();
+}
+
+void MainWindow::setHotkeyBindings(const huginn::model::HotkeyBindings& bindings) {
+    hotkeyBindings_ = bindings;
+    const auto* mute =
+        huginn::model::findHotkeyBinding(bindings, huginn::model::HotkeyAction::ToggleMute);
+    muteAction_->setShortcut(
+        mute == nullptr ? QKeySequence()
+                        : QKeySequence::fromString(mute->sequence, QKeySequence::PortableText));
+    const auto* deafen =
+        huginn::model::findHotkeyBinding(bindings, huginn::model::HotkeyAction::ToggleDeafen);
+    deafenAction_->setShortcut(
+        deafen == nullptr ? QKeySequence()
+                          : QKeySequence::fromString(deafen->sequence, QKeySequence::PortableText));
 }
 
 void MainWindow::setMicrophoneLevel(double level) {
@@ -1120,17 +1138,33 @@ void MainWindow::showAbout() {
     QMessageBox::about(this, tr("About Huginn"), aboutText_);
 }
 
+QString MainWindow::hotkeyText(huginn::model::HotkeyAction action) const {
+    const auto* binding = huginn::model::findHotkeyBinding(hotkeyBindings_, action);
+    if (binding == nullptr || binding->sequence.isEmpty()) {
+        return tr("not bound");
+    }
+    const QKeySequence sequence =
+        QKeySequence::fromString(binding->sequence, QKeySequence::PortableText);
+    return sequence.isEmpty() ? binding->sequence : sequence.toString(QKeySequence::NativeText);
+}
+
 void MainWindow::showShortcuts() {
-    QMessageBox::information(this, tr("Keyboard shortcuts"),
-                             tr("Connect: Ctrl/Cmd+O\n"
-                                "Disconnect: Ctrl/Cmd+D\n"
-                                "Settings: Ctrl/Cmd+,\n"
-                                "Toggle microphone mute: Ctrl/Cmd+Shift+U\n"
-                                "Toggle deafen: Ctrl/Cmd+Shift+D\n"
-                                "Toggle member list: Ctrl/Cmd+Shift+M\n"
-                                "Push to talk: hold Ctrl/Cmd+Space\n"
-                                "Next tab: Ctrl+Tab\n"
-                                "Previous tab: Ctrl+Shift+Tab\n"
-                                "Focus composer: Ctrl/Cmd+T\n"
-                                "Leave voice: Ctrl/Cmd+Shift+L"));
+    QString text = tr("Connect: Ctrl/Cmd+O\n"
+                      "Disconnect: Ctrl/Cmd+D\n"
+                      "Settings: Ctrl/Cmd+,\n"
+                      "Toggle microphone mute: %1\n"
+                      "Toggle deafen: %2\n"
+                      "Toggle member list: Ctrl/Cmd+Shift+M\n"
+                      "Push to talk: hold Ctrl/Cmd+Space\n"
+                      "Next tab: Ctrl+Tab\n"
+                      "Previous tab: Ctrl+Shift+Tab\n"
+                      "Focus composer: Ctrl/Cmd+T\n"
+                      "Leave voice: Ctrl/Cmd+Shift+L")
+                       .arg(hotkeyText(huginn::model::HotkeyAction::ToggleMute),
+                            hotkeyText(huginn::model::HotkeyAction::ToggleDeafen));
+#if defined(Q_OS_WIN)
+    text += tr("\n\nSystem-wide: mute and deafen also work while another application has focus "
+               "during a voice call. Rebind them in Settings → Hotkeys.");
+#endif
+    QMessageBox::information(this, tr("Keyboard shortcuts"), text);
 }

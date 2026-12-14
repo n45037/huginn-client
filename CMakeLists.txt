@@ -200,6 +200,8 @@ add_library(huginn-ui STATIC
     src/ui/tree/member_list_delegate.h
     src/ui/theme.cpp
     src/ui/theme.h
+    src/ui/widgets/hotkey_capture_edit.cpp
+    src/ui/widgets/hotkey_capture_edit.h
 )
 
 target_link_libraries(huginn-ui PUBLIC Qt6::Widgets Qt6::Svg PRIVATE huginn-warnings)

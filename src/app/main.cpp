@@ -142,6 +142,7 @@ int main(int argc, char* argv[]) {
             .arg(huginn::build_info::clientVersion(), huginn::build_info::qtVersion(),
                  huginn::build_info::specVersion());
     MainWindow window(aboutText);
+    window.setHotkeyBindings(preferences.hotkeyBindings);
     window.show();
     application.processEvents(QEventLoop::ExcludeUserInputEvents);
     if (startupProbe) {
@@ -220,17 +221,31 @@ int main(int argc, char* argv[]) {
         huginn::ui::IdentityDialog dialog(*identityManager, &window);
         dialog.exec();
     });
-    QObject::connect(&window, &MainWindow::settingsRequested, &window,
-                     [&window, &preferences, &identityManager, &sessionUserName, hotkeyService] {
-                         // The dialog captures keys; registered global hotkeys
-                         // would steal them from the capture field.
-                         hotkeyService->suspend();
-                         window.openSettingsDialog(
-                             preferences.theme, preferences.desktopNotifications,
-                             preferences.mentionsOnly, identityManager->publicKeyBase64Url(),
-                             sessionUserName.isEmpty() ? QObject::tr("Local identity")
-                                                       : sessionUserName);
-                         hotkeyService->resume();
+    QObject::connect(
+        &window, &MainWindow::settingsRequested, &window,
+        [&window, &preferences, &identityManager, &sessionUserName, hotkeyService] {
+            // The dialog captures keys; registered global hotkeys
+            // would steal them from the capture field.
+            hotkeyService->suspend();
+            window.openSettingsDialog(
+                preferences.theme, preferences.desktopNotifications, preferences.mentionsOnly,
+                hotkeyService->state(), identityManager->publicKeyBase64Url(),
+                sessionUserName.isEmpty() ? QObject::tr("Local identity") : sessionUserName);
+            hotkeyService->resume();
+        });
+    QObject::connect(
+        &window, &MainWindow::hotkeyBindingsChanged, &application,
+        [&preferences, &window, hotkeyService](const huginn::model::HotkeyBindings& bindings) {
+            preferences.hotkeyBindings = bindings;
+            huginn::savePreferences(preferences);
+            window.setHotkeyBindings(bindings);
+            hotkeyService->setBindings(bindings);
+        });
+    QObject::connect(&window, &MainWindow::systemWideHotkeysChanged, &application,
+                     [&preferences, hotkeyService](bool enabled) {
+                         preferences.systemWideHotkeys = enabled;
+                         huginn::savePreferences(preferences);
+                         hotkeyService->setSystemWideEnabled(enabled);
                      });
     QObject::connect(&window, &MainWindow::themeChanged, &application,
                      [&application, &preferences](const QString& theme) {

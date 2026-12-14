@@ -16,6 +16,9 @@
 
 #include "ui/dialogs/settings_dialog.h"
 
+#include "model/hotkeys.h"
+#include "ui/widgets/hotkey_capture_edit.h"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -55,9 +58,9 @@ QString modeName(huginn::model::TransmissionMode mode) {
 } // namespace
 
 SettingsDialog::SettingsDialog(const QString& theme, bool desktopNotifications, bool mentionsOnly,
-                               const QString& publicKey, const QString& displayName,
-                               const QString& aboutText, huginn::model::TransmissionMode mode,
-                               QWidget* parent)
+                               const huginn::model::HotkeysState& hotkeys, const QString& publicKey,
+                               const QString& displayName, const QString& aboutText,
+                               huginn::model::TransmissionMode mode, QWidget* parent)
     : QDialog(parent) {
     setObjectName(QStringLiteral("settingsDialog"));
     setWindowTitle(tr("Settings"));
@@ -77,6 +80,7 @@ SettingsDialog::SettingsDialog(const QString& theme, bool desktopNotifications, 
     tabs->setObjectName(QStringLiteral("settingsTabs"));
     tabs->addTab(buildAppearancePage(theme), tr("Appearance"));
     tabs->addTab(buildNotificationsPage(desktopNotifications, mentionsOnly), tr("Notifications"));
+    tabs->addTab(buildHotkeysPage(hotkeys), tr("Hotkeys"));
     tabs->addTab(buildVoicePage(mode), tr("Voice"));
     tabs->addTab(buildIdentityPage(publicKey, displayName), tr("Identity"));
     tabs->addTab(buildAboutPage(aboutText), tr("About"));
@@ -150,6 +154,97 @@ QWidget* SettingsDialog::buildNotificationsPage(bool desktopNotifications, bool 
         emit notificationSettingsChanged(desktopNotifications_->isChecked(), mentions);
     });
     return page;
+}
+
+QWidget* SettingsDialog::buildHotkeysPage(const huginn::model::HotkeysState& hotkeys) {
+    auto* page = new QWidget(this);
+    page->setObjectName(QStringLiteral("hotkeysPage"));
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
+
+    auto* form = new QFormLayout();
+    muteHotkey_ = new HotkeyCaptureEdit(page);
+    muteHotkey_->setObjectName(QStringLiteral("muteHotkeyEdit"));
+    muteHotkey_->setAccessibleName(tr("Toggle microphone mute shortcut"));
+    if (const auto* binding = huginn::model::findHotkeyBinding(
+            hotkeys.bindings, huginn::model::HotkeyAction::ToggleMute)) {
+        muteHotkey_->setSequence(binding->sequence);
+    }
+    form->addRow(tr("Toggle microphone mute"), muteHotkey_);
+
+    deafenHotkey_ = new HotkeyCaptureEdit(page);
+    deafenHotkey_->setObjectName(QStringLiteral("deafenHotkeyEdit"));
+    deafenHotkey_->setAccessibleName(tr("Toggle deafen shortcut"));
+    if (const auto* binding = huginn::model::findHotkeyBinding(
+            hotkeys.bindings, huginn::model::HotkeyAction::ToggleDeafen)) {
+        deafenHotkey_->setSequence(binding->sequence);
+    }
+    form->addRow(tr("Toggle deafen"), deafenHotkey_);
+    layout->addLayout(form);
+
+    systemWideHotkeys_ = new QCheckBox(tr("Enable system-wide hotkeys"), page);
+    systemWideHotkeys_->setObjectName(QStringLiteral("systemWideHotkeysCheck"));
+    systemWideHotkeys_->setChecked(hotkeys.systemWideEnabled);
+    systemWideHotkeys_->setEnabled(hotkeys.systemWideSupported);
+    if (!hotkeys.systemWideSupported) {
+        systemWideHotkeys_->setToolTip(
+            tr("System-wide hotkeys are not available on this platform yet."));
+    }
+    layout->addWidget(systemWideHotkeys_);
+
+    if (!hotkeys.systemWideSupported) {
+        defaultHotkeyStatus_ =
+            tr("System-wide hotkeys are not available on this platform yet. The shortcuts still "
+               "work inside Huginn.");
+    } else if (!hotkeys.status.isEmpty()) {
+        defaultHotkeyStatus_ = hotkeys.status;
+    } else {
+        defaultHotkeyStatus_ =
+            tr("While you are in a voice channel these shortcuts also work when another "
+               "application has focus.");
+    }
+    hotkeysStatus_ = new QLabel(defaultHotkeyStatus_, page);
+    hotkeysStatus_->setObjectName(QStringLiteral("hotkeysStatusLabel"));
+    hotkeysStatus_->setWordWrap(true);
+    layout->addWidget(hotkeysStatus_);
+
+    auto* note = new QLabel(tr("Click a field and press a combination. Escape cancels, Backspace "
+                               "or Delete clears the binding. The same binding is used inside "
+                               "Huginn and system-wide."),
+                            page);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    layout->addStretch(1);
+
+    connect(muteHotkey_, &HotkeyCaptureEdit::sequenceChanged, this, [this](const QString&) {
+        showHotkeyStatus(defaultHotkeyStatus_);
+        emitHotkeyBindings();
+    });
+    connect(deafenHotkey_, &HotkeyCaptureEdit::sequenceChanged, this, [this](const QString&) {
+        showHotkeyStatus(defaultHotkeyStatus_);
+        emitHotkeyBindings();
+    });
+    connect(muteHotkey_, &HotkeyCaptureEdit::rejected, this, &SettingsDialog::showHotkeyStatus);
+    connect(deafenHotkey_, &HotkeyCaptureEdit::rejected, this, &SettingsDialog::showHotkeyStatus);
+    connect(systemWideHotkeys_, &QCheckBox::toggled, this,
+            &SettingsDialog::systemWideHotkeysChanged);
+    return page;
+}
+
+void SettingsDialog::emitHotkeyBindings() {
+    huginn::model::HotkeyBindings bindings;
+    bindings.append({huginn::model::HotkeyAction::ToggleMute,
+                     muteHotkey_ != nullptr ? muteHotkey_->sequence() : QString()});
+    bindings.append({huginn::model::HotkeyAction::ToggleDeafen,
+                     deafenHotkey_ != nullptr ? deafenHotkey_->sequence() : QString()});
+    emit hotkeyBindingsChanged(bindings);
+}
+
+void SettingsDialog::showHotkeyStatus(const QString& status) {
+    if (hotkeysStatus_ != nullptr && !status.isEmpty()) {
+        hotkeysStatus_->setText(status);
+    }
 }
 
 QWidget* SettingsDialog::buildVoicePage(huginn::model::TransmissionMode mode) {

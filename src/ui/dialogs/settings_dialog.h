@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "model/hotkeys.h"
 #include "model/voice_state.h"
 
 #include <QDialog>
@@ -29,6 +30,8 @@ class QTabWidget;
 
 namespace huginn::ui {
 
+class HotkeyCaptureEdit;
+
 /// The settings surface. It receives plain values and emits intents; the app
 /// applies the theme and notification choices and persists them.
 class SettingsDialog final : public QDialog {
@@ -36,24 +39,36 @@ class SettingsDialog final : public QDialog {
 
 public:
     SettingsDialog(const QString& theme, bool desktopNotifications, bool mentionsOnly,
-                   const QString& publicKey, const QString& displayName, const QString& aboutText,
+                   const huginn::model::HotkeysState& hotkeys, const QString& publicKey,
+                   const QString& displayName, const QString& aboutText,
                    huginn::model::TransmissionMode mode, QWidget* parent = nullptr);
 
 signals:
     void themeChanged(const QString& theme);
     void notificationSettingsChanged(bool desktopNotifications, bool mentionsOnly);
+    void hotkeyBindingsChanged(const huginn::model::HotkeyBindings& bindings);
+    void systemWideHotkeysChanged(bool enabled);
     void audioSettingsRequested();
 
 private:
     QWidget* buildAppearancePage(const QString& theme);
     QWidget* buildNotificationsPage(bool desktopNotifications, bool mentionsOnly);
+    QWidget* buildHotkeysPage(const huginn::model::HotkeysState& hotkeys);
     QWidget* buildVoicePage(huginn::model::TransmissionMode mode);
     QWidget* buildIdentityPage(const QString& publicKey, const QString& displayName);
     QWidget* buildAboutPage(const QString& aboutText);
 
+    void emitHotkeyBindings();
+    void showHotkeyStatus(const QString& status);
+
     QComboBox* themeCombo_ = nullptr;
     QCheckBox* desktopNotifications_ = nullptr;
     QCheckBox* mentionsOnly_ = nullptr;
+    HotkeyCaptureEdit* muteHotkey_ = nullptr;
+    HotkeyCaptureEdit* deafenHotkey_ = nullptr;
+    QCheckBox* systemWideHotkeys_ = nullptr;
+    QLabel* hotkeysStatus_ = nullptr;
+    QString defaultHotkeyStatus_;
 };
 
 } // namespace huginn::ui

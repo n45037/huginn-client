@@ -14,7 +14,9 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "model/hotkeys.h"
 #include "ui/dialogs/settings_dialog.h"
+#include "ui/widgets/hotkey_capture_edit.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -27,18 +29,39 @@
 
 using huginn::model::TransmissionMode;
 
+namespace {
+
+huginn::model::HotkeysState hotkeysForTest(bool supported = true, bool enabled = true) {
+    huginn::model::HotkeysState state;
+    state.bindings = huginn::model::defaultHotkeyBindings();
+    state.systemWideEnabled = enabled;
+    state.systemWideSupported = supported;
+    return state;
+}
+
+} // namespace
+
 class SettingsDialogTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void showsCurrentValues();
+    void showsHotkeyValues();
     void changesTheme();
     void changesNotifications();
+    void changesHotkeys();
+    void rejectsInvalidHotkey();
+    void reportsUnsupportedPlatform();
     void opensAudioSettings();
 };
 
+void SettingsDialogTest::initTestCase() {
+    qRegisterMetaType<huginn::model::HotkeyBindings>("huginn::model::HotkeyBindings");
+}
+
 void SettingsDialogTest::showsCurrentValues() {
-    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false,
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
                                       QStringLiteral("public-key"), QStringLiteral("Ada"),
                                       QStringLiteral("Huginn 0.1.0"), TransmissionMode::PushToTalk);
     dialog.show();
@@ -52,7 +75,7 @@ void SettingsDialogTest::showsCurrentValues() {
     QVERIFY(key);
     QVERIFY(name);
     QVERIFY(mode);
-    QCOMPARE(tabs->count(), 5);
+    QCOMPARE(tabs->count(), 6);
     QCOMPARE(theme->currentData().toString(), QStringLiteral("dark"));
     QCOMPARE(key->text(), QStringLiteral("public-key"));
     QCOMPARE(name->text(), QStringLiteral("Ada"));
@@ -60,9 +83,100 @@ void SettingsDialogTest::showsCurrentValues() {
     QVERIFY(key->isReadOnly());
 }
 
+void SettingsDialogTest::showsHotkeyValues() {
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
+                                      QString(), QString(), QString(),
+                                      TransmissionMode::Continuous);
+    auto* mute = dialog.findChild<huginn::ui::HotkeyCaptureEdit*>(QStringLiteral("muteHotkeyEdit"));
+    auto* deafen =
+        dialog.findChild<huginn::ui::HotkeyCaptureEdit*>(QStringLiteral("deafenHotkeyEdit"));
+    auto* systemWide = dialog.findChild<QCheckBox*>(QStringLiteral("systemWideHotkeysCheck"));
+    auto* status = dialog.findChild<QLabel*>(QStringLiteral("hotkeysStatusLabel"));
+    QVERIFY(mute != nullptr);
+    QVERIFY(deafen != nullptr);
+    QVERIFY(systemWide != nullptr);
+    QVERIFY(status != nullptr);
+    QCOMPARE(mute->sequence(), QStringLiteral("Ctrl+Shift+U"));
+    QCOMPARE(deafen->sequence(), QStringLiteral("Ctrl+Shift+D"));
+    QVERIFY(systemWide->isChecked());
+    QVERIFY(systemWide->isEnabled());
+    QVERIFY(status->text().contains(QStringLiteral("voice channel")));
+}
+
+void SettingsDialogTest::changesHotkeys() {
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
+                                      QString(), QString(), QString(),
+                                      TransmissionMode::Continuous);
+    dialog.show();
+    auto* mute = dialog.findChild<huginn::ui::HotkeyCaptureEdit*>(QStringLiteral("muteHotkeyEdit"));
+    auto* systemWide = dialog.findChild<QCheckBox*>(QStringLiteral("systemWideHotkeysCheck"));
+    QVERIFY(mute != nullptr);
+    QVERIFY(systemWide != nullptr);
+
+    QSignalSpy bindingsSpy(&dialog, &huginn::ui::SettingsDialog::hotkeyBindingsChanged);
+    QSignalSpy enabledSpy(&dialog, &huginn::ui::SettingsDialog::systemWideHotkeysChanged);
+    mute->setFocus();
+    QTest::keyClick(mute, Qt::Key_U, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(mute->sequence(), QStringLiteral("Ctrl+Alt+U"));
+    QCOMPARE(bindingsSpy.count(), 1);
+    const auto bindings = bindingsSpy.at(0).at(0).value<huginn::model::HotkeyBindings>();
+    QCOMPARE(bindings.size(), 2);
+    const auto* muteBinding =
+        huginn::model::findHotkeyBinding(bindings, huginn::model::HotkeyAction::ToggleMute);
+    QVERIFY(muteBinding != nullptr);
+    QCOMPARE(muteBinding->sequence, QStringLiteral("Ctrl+Alt+U"));
+
+    QTest::keyClick(mute, Qt::Key_Backspace);
+    QVERIFY(mute->sequence().isEmpty());
+    QCOMPARE(bindingsSpy.count(), 2);
+    const auto cleared = bindingsSpy.at(1).at(0).value<huginn::model::HotkeyBindings>();
+    const auto* clearedBinding =
+        huginn::model::findHotkeyBinding(cleared, huginn::model::HotkeyAction::ToggleMute);
+    QVERIFY(clearedBinding != nullptr);
+    QVERIFY(clearedBinding->sequence.isEmpty());
+
+    systemWide->setChecked(false);
+    QCOMPARE(enabledSpy.count(), 1);
+    QCOMPARE(enabledSpy.at(0).at(0).toBool(), false);
+}
+
+void SettingsDialogTest::rejectsInvalidHotkey() {
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
+                                      QString(), QString(), QString(),
+                                      TransmissionMode::Continuous);
+    dialog.show();
+    auto* mute = dialog.findChild<huginn::ui::HotkeyCaptureEdit*>(QStringLiteral("muteHotkeyEdit"));
+    auto* status = dialog.findChild<QLabel*>(QStringLiteral("hotkeysStatusLabel"));
+    QVERIFY(mute != nullptr);
+    QVERIFY(status != nullptr);
+    QSignalSpy bindingsSpy(&dialog, &huginn::ui::SettingsDialog::hotkeyBindingsChanged);
+    mute->setFocus();
+    QTest::keyClick(mute, Qt::Key_F1);
+    QCOMPARE(mute->sequence(), QStringLiteral("Ctrl+Shift+U"));
+    QCOMPARE(bindingsSpy.count(), 0);
+    QVERIFY(status->text().contains(QStringLiteral("Ctrl or Alt")));
+
+    QTest::keyClick(mute, Qt::Key_U, Qt::MetaModifier);
+    QCOMPARE(mute->sequence(), QStringLiteral("Ctrl+Shift+U"));
+    QCOMPARE(bindingsSpy.count(), 0);
+}
+
+void SettingsDialogTest::reportsUnsupportedPlatform() {
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false,
+                                      hotkeysForTest(false, false), QString(), QString(), QString(),
+                                      TransmissionMode::Continuous);
+    auto* systemWide = dialog.findChild<QCheckBox*>(QStringLiteral("systemWideHotkeysCheck"));
+    auto* status = dialog.findChild<QLabel*>(QStringLiteral("hotkeysStatusLabel"));
+    QVERIFY(systemWide != nullptr);
+    QVERIFY(status != nullptr);
+    QVERIFY(!systemWide->isEnabled());
+    QVERIFY(status->text().contains(QStringLiteral("not available")));
+}
+
 void SettingsDialogTest::changesTheme() {
-    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, QString(), QString(),
-                                      QString(), TransmissionMode::Continuous);
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
+                                      QString(), QString(), QString(),
+                                      TransmissionMode::Continuous);
     auto* theme = dialog.findChild<QComboBox*>(QStringLiteral("themeCombo"));
     QSignalSpy spy(&dialog, &huginn::ui::SettingsDialog::themeChanged);
     theme->setCurrentIndex(theme->findData(QStringLiteral("light")));
@@ -71,8 +185,9 @@ void SettingsDialogTest::changesTheme() {
 }
 
 void SettingsDialogTest::changesNotifications() {
-    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, QString(), QString(),
-                                      QString(), TransmissionMode::Continuous);
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
+                                      QString(), QString(), QString(),
+                                      TransmissionMode::Continuous);
     auto* desktop = dialog.findChild<QCheckBox*>(QStringLiteral("desktopNotificationsCheck"));
     auto* mentions = dialog.findChild<QCheckBox*>(QStringLiteral("mentionsOnlyCheck"));
     QVERIFY(desktop);
@@ -92,8 +207,9 @@ void SettingsDialogTest::changesNotifications() {
 }
 
 void SettingsDialogTest::opensAudioSettings() {
-    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, QString(), QString(),
-                                      QString(), TransmissionMode::Continuous);
+    huginn::ui::SettingsDialog dialog(QStringLiteral("dark"), true, false, hotkeysForTest(),
+                                      QString(), QString(), QString(),
+                                      TransmissionMode::Continuous);
     auto* button = dialog.findChild<QPushButton*>(QStringLiteral("openVoiceSettingsButton"));
     QVERIFY(button);
     QSignalSpy spy(&dialog, &huginn::ui::SettingsDialog::audioSettingsRequested);

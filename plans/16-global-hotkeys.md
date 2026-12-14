@@ -45,7 +45,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   service in `src/app/main.cpp`: active between `voiceJoined` and `voiceLeft`,
   suspended while Settings is open, failures shown in the status bar.
 
-- [ ] **Task 3 — Hotkeys settings page.**
+- [x] **Task 3 — Hotkeys settings page.**
   Add `src/ui/widgets/hotkey_capture_edit.*`, a Hotkeys tab in
   `src/ui/dialogs/settings_dialog.*`, `MainWindow::triggerHotkey` /
   `setHotkeyBindings`, and the wider `openSettingsDialog` signature. The page

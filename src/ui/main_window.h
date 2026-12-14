@@ -90,8 +90,13 @@ public:
                               const QVector<huginn::model::VoiceDevice>& outputs, int inputIndex,
                               int outputIndex, huginn::model::TransmissionMode mode);
     void openSettingsDialog(const QString& theme, bool desktopNotifications, bool mentionsOnly,
-                            const QString& publicKey, const QString& displayName);
+                            const huginn::model::HotkeysState& hotkeys, const QString& publicKey,
+                            const QString& displayName);
     void openBookmarksDialog(const huginn::model::BookmarkList& bookmarks);
+
+    /// Re-points the in-app mute and deafen shortcuts. Empty sequences disable
+    /// the binding; global registration is the app's responsibility.
+    void setHotkeyBindings(const huginn::model::HotkeyBindings& bindings);
 
     /// Enables the community management entry points when the effective
     /// permissions allow it. The nest still authorizes every mutation.
@@ -121,6 +126,8 @@ signals:
     void audioSettingsRequested();
     void themeChanged(const QString& theme);
     void notificationSettingsChanged(bool desktopNotifications, bool mentionsOnly);
+    void hotkeyBindingsChanged(const huginn::model::HotkeyBindings& bindings);
+    void systemWideHotkeysChanged(bool enabled);
     void inputDeviceSelected(int index);
     void outputDeviceSelected(int index);
     void transmissionModeChanged(huginn::model::TransmissionMode mode);
@@ -148,6 +155,7 @@ private:
 
     void showAbout();
     void showShortcuts();
+    [[nodiscard]] QString hotkeyText(huginn::model::HotkeyAction action) const;
 
     QString aboutText_;
 
@@ -205,6 +213,7 @@ private:
     huginn::model::ShellState shellState_;
     int communityOnlineCount_ = -1;
     bool suppressDraftSignal_ = false;
+    huginn::model::HotkeyBindings hotkeyBindings_ = huginn::model::defaultHotkeyBindings();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
