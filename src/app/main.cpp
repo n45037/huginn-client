@@ -452,6 +452,10 @@ int main(int argc, char* argv[]) {
         [hotkeyService](const huginn::api::ApiVoiceSession&) { hotkeyService->setActive(true); });
     QObject::connect(session, &huginn::session::SessionController::voiceLeft, &window,
                      &MainWindow::clearVoiceChannel);
+    QObject::connect(session, &huginn::session::SessionController::voiceReconnecting, &window,
+                     [&window](const QString&) {
+                         window.showStatusMessage(QStringLiteral("Voice reconnecting…"));
+                     });
     QObject::connect(session, &huginn::session::SessionController::voiceLeft, hotkeyService,
                      [hotkeyService] { hotkeyService->setActive(false); });
     QObject::connect(hotkeyService, &huginn::hotkeys::HotkeyService::activated, &window,

@@ -182,6 +182,8 @@ private slots:
     void flushesTheOutbox();
     void runsOnItsOwnThread();
     void joinsAndSignalsVoice();
+    void rejoinsVoiceAfterGatewayReconnect();
+    void explicitLeaveCancelsVoiceRestore();
     void updatesSelfVoiceState();
     void appliesVoiceStateAndSpeaking();
     void listenOnlyMembersDoNotPublish();
@@ -362,6 +364,107 @@ void SessionTest::joinsAndSignalsVoice() {
 
     session.leaveVoice();
     QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
+    session.stop();
+}
+
+void SessionTest::rejoinsVoiceAfterGatewayReconnect() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    routeEmptyCommunity(http);
+
+    int voiceJoins = 0;
+    QByteArray lastVoiceBody;
+    http.route("POST", "/api/v1/channels/chn_a/voice",
+               [&voiceJoins, &lastVoiceBody](const FakeHttpServer::Request& request) {
+                   ++voiceJoins;
+                   lastVoiceBody = request.body;
+                   FakeHttpServer::Response response;
+                   response.status = 201;
+                   response.body =
+                       QJsonDocument(voiceSession(true, false)).toJson(QJsonDocument::Compact);
+                   return response;
+               });
+    http.route("DELETE", "/api/v1/channels/chn_a/voice", [](const FakeHttpServer::Request&) {
+        FakeHttpServer::Response response;
+        response.status = 204;
+        response.body = "{}";
+        return response;
+    });
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy joined(&session, &huginn::session::SessionController::voiceJoined);
+    QSignalSpy left(&session, &huginn::session::SessionController::voiceLeft);
+    QSignalSpy reconnecting(&session, &huginn::session::SessionController::voiceReconnecting);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    session.joinVoice(QStringLiteral("chn_a"), true, false);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(voiceJoins, 1, 5000);
+    const int roomsBefore = http.paths.count(QStringLiteral("/api/v1/nest/rooms"));
+    QVERIFY(roomsBefore >= 1);
+
+    gateway.close(4008, QStringLiteral("heartbeat timeout"));
+    QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 2, 15000);
+    QCOMPARE(reconnecting.count(), 1);
+    QCOMPARE(voiceJoins, 2);
+    const QJsonObject body = QJsonDocument::fromJson(lastVoiceBody).object();
+    QCOMPARE(body.value(QStringLiteral("self_mute")).toBool(), true);
+    QCOMPARE(body.value(QStringLiteral("self_deaf")).toBool(), false);
+
+    // A resumed gateway session must not trigger another full community sync.
+    QCOMPARE(http.paths.count(QStringLiteral("/api/v1/nest/rooms")), roomsBefore);
+    session.stop();
+}
+
+void SessionTest::explicitLeaveCancelsVoiceRestore() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    fakegateway::FakeGateway gateway;
+    QVERIFY(gateway.ready());
+    FakeHttpServer http;
+    QVERIFY(http.ready());
+    routeEmptyCommunity(http);
+
+    int voiceJoins = 0;
+    http.route("POST", "/api/v1/channels/chn_a/voice",
+               [&voiceJoins](const FakeHttpServer::Request&) {
+                   ++voiceJoins;
+                   FakeHttpServer::Response response;
+                   response.status = 201;
+                   response.body = QJsonDocument(voiceSession()).toJson(QJsonDocument::Compact);
+                   return response;
+               });
+    http.route("DELETE", "/api/v1/channels/chn_a/voice", [](const FakeHttpServer::Request&) {
+        FakeHttpServer::Response response;
+        response.status = 204;
+        response.body = "{}";
+        return response;
+    });
+
+    huginn::session::SessionController session(dir.path());
+    QSignalSpy joined(&session, &huginn::session::SessionController::voiceJoined);
+    QSignalSpy left(&session, &huginn::session::SessionController::voiceLeft);
+    session.start(fakegateway::makeDiscovery(
+                      gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
+                  fakegateway::makeTokens());
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
+    session.joinVoice(QStringLiteral("chn_a"), false, false);
+    QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 5000);
+
+    gateway.close(4008, QStringLiteral("heartbeat timeout"));
+    QTRY_COMPARE_WITH_TIMEOUT(left.size(), 1, 5000);
+    session.leaveVoice();
+    QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 15000);
+    QTest::qWait(1500);
+    QCOMPARE(joined.size(), 1);
+    QCOMPARE(voiceJoins, 1);
     session.stop();
 }
 
@@ -716,9 +819,9 @@ void SessionTest::appliesCommunityEvents() {
     };
     session.start(discovery, fakegateway::makeTokens());
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
-    // READY always requests a resync. Wait for the initial cached snapshot,
-    // the cleared snapshot, and both synchronizations to settle.
-    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+    // A fresh READY clears the cache and synchronizes once. Wait for the
+    // cached snapshot, the cleared snapshot, and the resync to settle.
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 3, 5000);
 
     gateway.send(fakegateway::dispatchMessage(1, QStringLiteral("member.add"),
                                               memberEventData(QStringLiteral("usr_other"),
@@ -814,7 +917,7 @@ void SessionTest::prunesStaleCachedCommunity() {
     QSignalSpy community(&session, &huginn::session::SessionController::communityChanged);
     session.start(discovery, fakegateway::makeTokens());
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 3, 5000);
     session.stop();
 
     QVERIFY2(database.open(dir.path() + QStringLiteral("/cache.sqlite"), &error),
@@ -956,7 +1059,7 @@ void SessionTest::managesCommunityWithPermissions() {
                       gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
                   fakegateway::makeTokens());
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 3, 5000);
 
     gateway.send(fakegateway::dispatchMessage(
         1, QStringLiteral("member.add"),
@@ -1035,7 +1138,7 @@ void SessionTest::clearsManagementPermissionsOnStop() {
                       gateway.url(), QUrl(http.url().toString() + QStringLiteral("/api/v1"))),
                   fakegateway::makeTokens());
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), huginn::model::ConnectionState::Online, 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 4, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(community.size(), 3, 5000);
 
     gateway.send(fakegateway::dispatchMessage(
         1, QStringLiteral("member.add"),

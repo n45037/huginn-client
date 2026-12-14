@@ -1015,7 +1015,11 @@ void MainWindow::openVoiceAudioDialog(const QVector<huginn::model::VoiceDevice>&
 }
 
 void MainWindow::showError(const QString& message) {
-    statusBar()->showMessage(message, 8000);
+    showStatusMessage(message);
+}
+
+void MainWindow::showStatusMessage(const QString& message, int timeoutMs) {
+    statusBar()->showMessage(message, timeoutMs);
 }
 
 void MainWindow::setPushToTalk(bool active) {

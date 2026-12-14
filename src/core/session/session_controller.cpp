@@ -226,9 +226,13 @@ SessionController::SessionController(QString dataDir, QObject* parent)
             [this](model::ConnectionState state) {
                 emit stateChanged(state);
                 if (state == model::ConnectionState::Online) {
-                    syncCommunity();
                     flushOutbox();
+                    // Run after the READY handlers so a fresh connection can
+                    // finish its resync before the voice restore picks a role.
+                    QTimer::singleShot(0, this, [this] { restoreVoiceIfNeeded(); });
                 } else if (voiceSession_.has_value()) {
+                    voiceRestore_ = VoiceRestore{voiceSession_->channelId, voiceSession_->selfMute,
+                                                 voiceSession_->selfDeaf};
                     stopVoicePeer();
                     voiceSession_.reset();
                     clearVoiceRosters();
@@ -247,11 +251,15 @@ SessionController::SessionController(QString dataDir, QObject* parent)
             emit errorOccurred(error);
             return;
         }
+        communityResyncing_ = true;
         community_ = {};
         emit communityChanged(community_);
         emitManagementPermissions();
         emit resyncRequired();
-        syncCommunity();
+        syncCommunity(true, [this] {
+            communityResyncing_ = false;
+            restoreVoiceIfNeeded();
+        });
     });
     connect(&gateway_, &gateway::GatewayClient::voiceSignalReceived, this,
             [this](const QJsonObject& data) {
@@ -361,7 +369,9 @@ void SessionController::stop() {
         return;
     }
     started_ = false;
+    communityResyncing_ = false;
     stopMicrophoneTest();
+    voiceRestore_.reset();
     stopVoicePeer();
     voiceSession_.reset();
     clearVoiceRosters();
@@ -775,6 +785,7 @@ void SessionController::performVoiceJoin(const QString& channelId, bool selfMute
 }
 
 void SessionController::leaveVoice() {
+    voiceRestore_.reset();
     if (!voiceSession_.has_value()) {
         return;
     }
@@ -1044,6 +1055,24 @@ void SessionController::stopVoicePeer() {
         voicePeer_->close();
         voicePeer_.reset();
     }
+}
+
+void SessionController::restoreVoiceIfNeeded() {
+    if (!started_ || !voiceRestore_.has_value() || voiceSession_.has_value()) {
+        return;
+    }
+    if (communityResyncing_) {
+        // Wait for the community resync: the member roles decide `SPEAK`.
+        return;
+    }
+    if (!discovery_.feature(QStringLiteral("voice"))) {
+        voiceRestore_.reset();
+        return;
+    }
+    const VoiceRestore restore = *voiceRestore_;
+    voiceRestore_.reset();
+    emit voiceReconnecting(restore.channelId);
+    performVoiceJoin(restore.channelId, restore.selfMute, restore.selfDeaf, true);
 }
 
 void SessionController::applyVoiceGates() {
@@ -1784,6 +1813,7 @@ void SessionController::syncCommunity(bool allowTokenRetry, std::function<void()
             saveCommunityToCache();
             publishCommunity();
             updateVoicePermission();
+            restoreVoiceIfNeeded();
             if (done) {
                 done();
             }

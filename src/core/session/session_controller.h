@@ -145,6 +145,9 @@ signals:
     void voicePreferencesLoaded(huginn::model::TransmissionMode mode);
     void voiceJoined(const huginn::api::ApiVoiceSession& session);
     void voiceLeft();
+    /// Emitted when the client is about to rejoin the last voice channel after
+    /// a gateway reconnect.
+    void voiceReconnecting(const QString& channelId);
     void voiceSignalReceived(const QJsonObject& data);
     void voiceRosterChanged(const QString& channelId, const huginn::model::VoiceRoster& roster);
     void voiceSpeakingChanged(const QString& userId, bool speaking);
@@ -191,6 +194,7 @@ private:
     void removeMemberFromVoiceRosters(const QString& userId);
     void startVoicePeer();
     void stopVoicePeer();
+    void restoreVoiceIfNeeded();
     void performVoiceJoin(const QString& channelId, bool selfMute, bool selfDeaf,
                           bool allowTokenRetry);
     void handleVoiceSignal(const QJsonObject& data);
@@ -224,11 +228,18 @@ private:
     api::AuthTokens tokens_;
     QString nestUrl_;
     bool started_ = false;
+    bool communityResyncing_ = false;
     bool outboxBusy_ = false;
     bool tokenRefreshInFlight_ = false;
     QVector<std::function<void(bool)>> tokenRefreshWaiters_;
     QDateTime lastTokenRefreshAttempt_;
     std::optional<api::ApiVoiceSession> voiceSession_;
+    struct VoiceRestore {
+        QString channelId;
+        bool selfMute = false;
+        bool selfDeaf = false;
+    };
+    std::optional<VoiceRestore> voiceRestore_;
     std::unique_ptr<voice::VoiceEngine> voiceEngine_;
     std::shared_ptr<voice::VoicePeer> voicePeer_;
     std::unique_ptr<voice::MicrophoneTest> microphoneTest_;

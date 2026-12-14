@@ -38,7 +38,7 @@ the 30 s heartbeat.
   ignored. The session thread must never call `BlockingCall`. Keep the
   `VoicePeer` interface unchanged.
 
-- [ ] **Task 3 — Reconnect recovery.**
+- [x] **Task 3 — Reconnect recovery.**
   Emit `resyncRequired` only when `READY` is not a resume, and sync once per
   fresh connection. Remember the voice channel and self mute/deafen when the
   gateway drops; on `Online`, rejoin automatically and restore the state.

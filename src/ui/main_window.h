@@ -83,6 +83,7 @@ public:
     void triggerHotkey(huginn::model::HotkeyAction action);
     void setMicrophoneLevel(double level);
     void showError(const QString& message);
+    void showStatusMessage(const QString& message, int timeoutMs = 8000);
     void noteMessage(const QString& channelId, bool mentioned);
     [[nodiscard]] QString currentChannelId() const;
     [[nodiscard]] QString channelName(const QString& channelId) const;

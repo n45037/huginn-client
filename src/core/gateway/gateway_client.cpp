@@ -416,7 +416,9 @@ void GatewayClient::handleReady(const QJsonObject& data) {
                         .arg(heartbeatTimeoutMs_));
     setState(model::ConnectionState::Online);
     emit ready(sessionId_, userId_, displayName_, lastSequence, resumed);
-    emit resyncRequired();
+    if (!resumed) {
+        emit resyncRequired();
+    }
 }
 
 void GatewayClient::handleHeartbeat(const QJsonObject& data) {
