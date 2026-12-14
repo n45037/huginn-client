@@ -26,7 +26,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 
 ## Tasks (5 max)
 
-- [ ] **Task 1 — Model, key mapping, preferences.**
+- [x] **Task 1 — Model, key mapping, preferences.**
   Add `src/model/hotkeys.h` with the action enum, binding list, settings
   snapshot, defaults, and a QtCore-only validity rule (non-modifier key plus at
   least one of Ctrl/Alt/Shift; no Win key; no multi-step sequences). Add

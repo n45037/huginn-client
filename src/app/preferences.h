@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include "model/hotkeys.h"
+
 #include <QString>
 
 namespace huginn {
@@ -30,6 +32,8 @@ struct AppPreferences {
     QString theme = QStringLiteral("dark");
     bool desktopNotifications = true;
     bool mentionsOnly = false;
+    model::HotkeyBindings hotkeyBindings = model::defaultHotkeyBindings();
+    bool systemWideHotkeys = true;
 };
 
 [[nodiscard]] AppPreferences loadPreferences(const Config& defaults);

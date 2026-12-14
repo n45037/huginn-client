@@ -109,6 +109,8 @@ set(HUGINN_CORE_SOURCES
     src/model/chat_model.h
     src/model/community_state.h
     src/model/connection_service.h
+    src/model/hotkeys.cpp
+    src/model/hotkeys.h
     src/model/member_list_model.cpp
     src/model/member_list_model.h
     src/model/settings.h
@@ -145,6 +147,8 @@ add_library(huginn-app-support STATIC
     src/app/config.h
     src/app/crash_handler.cpp
     src/app/crash_handler.h
+    src/app/hotkeys/key_mapping.cpp
+    src/app/hotkeys/key_mapping.h
     src/app/logging.cpp
     src/app/logging.h
     src/app/paths.cpp
@@ -154,7 +158,7 @@ add_library(huginn-app-support STATIC
 )
 
 target_link_libraries(huginn-app-support
-    PUBLIC huginn-core Qt6::Core
+    PUBLIC huginn-core Qt6::Core Qt6::Gui
     PRIVATE tomlplusplus::tomlplusplus huginn-warnings
 )
 
@@ -202,6 +206,7 @@ if(HUGINN_BUILD_TESTS)
         test_chat_model
         test_config
         test_crash_report
+        test_hotkeys
         test_identity
         test_identity_manager
         test_logging
