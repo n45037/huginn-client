@@ -147,6 +147,9 @@ add_library(huginn-app-support STATIC
     src/app/config.h
     src/app/crash_handler.cpp
     src/app/crash_handler.h
+    src/app/hotkeys/hotkey_backend.h
+    src/app/hotkeys/hotkey_service.cpp
+    src/app/hotkeys/hotkey_service.h
     src/app/hotkeys/key_mapping.cpp
     src/app/hotkeys/key_mapping.h
     src/app/logging.cpp
@@ -161,6 +164,13 @@ target_link_libraries(huginn-app-support
     PUBLIC huginn-core Qt6::Core Qt6::Gui
     PRIVATE tomlplusplus::tomlplusplus huginn-warnings
 )
+
+if(WIN32)
+    target_sources(huginn-app-support PRIVATE src/app/hotkeys/windows_hotkey_backend.cpp)
+    target_link_libraries(huginn-app-support PRIVATE user32)
+else()
+    target_sources(huginn-app-support PRIVATE src/app/hotkeys/null_hotkey_backend.cpp)
+endif()
 
 # UI: Qt Widgets only. It receives plain values and never calls core services.
 add_library(huginn-ui STATIC

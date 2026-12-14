@@ -35,6 +35,8 @@ enum class HotkeyAction {
 struct HotkeyBinding {
     HotkeyAction action = HotkeyAction::ToggleMute;
     QString sequence;
+
+    friend bool operator==(const HotkeyBinding&, const HotkeyBinding&) = default;
 };
 
 using HotkeyBindings = QVector<HotkeyBinding>;

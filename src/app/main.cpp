@@ -16,6 +16,7 @@
 
 #include "app/config.h"
 #include "app/crash_handler.h"
+#include "app/hotkeys/hotkey_service.h"
 #include "app/logging.h"
 #include "app/paths.h"
 #include "app/preferences.h"
@@ -132,6 +133,10 @@ int main(int argc, char* argv[]) {
     huginn::AppPreferences preferences = huginn::loadPreferences(config);
     huginn::ui::applyTheme(application, huginn::ui::themeModeFromString(preferences.theme));
 
+    auto* hotkeyService = new huginn::hotkeys::HotkeyService(&application);
+    hotkeyService->setBindings(preferences.hotkeyBindings);
+    hotkeyService->setSystemWideEnabled(preferences.systemWideHotkeys);
+
     const QString aboutText =
         QStringLiteral("Huginn Client %1\nQt %2\nhuginn-protocol %3\n\nAGPL-3.0-or-later")
             .arg(huginn::build_info::clientVersion(), huginn::build_info::qtVersion(),
@@ -216,12 +221,16 @@ int main(int argc, char* argv[]) {
         dialog.exec();
     });
     QObject::connect(&window, &MainWindow::settingsRequested, &window,
-                     [&window, &preferences, &identityManager, &sessionUserName] {
+                     [&window, &preferences, &identityManager, &sessionUserName, hotkeyService] {
+                         // The dialog captures keys; registered global hotkeys
+                         // would steal them from the capture field.
+                         hotkeyService->suspend();
                          window.openSettingsDialog(
                              preferences.theme, preferences.desktopNotifications,
                              preferences.mentionsOnly, identityManager->publicKeyBase64Url(),
                              sessionUserName.isEmpty() ? QObject::tr("Local identity")
                                                        : sessionUserName);
+                         hotkeyService->resume();
                      });
     QObject::connect(&window, &MainWindow::themeChanged, &application,
                      [&application, &preferences](const QString& theme) {
@@ -421,8 +430,22 @@ int main(int argc, char* argv[]) {
                      [&window](const huginn::api::ApiVoiceSession& joined) {
                          window.setVoiceChannel(joined.channelId, joined.selfMute, joined.selfDeaf);
                      });
+    QObject::connect(
+        session, &huginn::session::SessionController::voiceJoined, hotkeyService,
+        [hotkeyService](const huginn::api::ApiVoiceSession&) { hotkeyService->setActive(true); });
     QObject::connect(session, &huginn::session::SessionController::voiceLeft, &window,
                      &MainWindow::clearVoiceChannel);
+    QObject::connect(session, &huginn::session::SessionController::voiceLeft, hotkeyService,
+                     [hotkeyService] { hotkeyService->setActive(false); });
+    QObject::connect(hotkeyService, &huginn::hotkeys::HotkeyService::activated, &window,
+                     &MainWindow::triggerHotkey);
+    QObject::connect(hotkeyService, &huginn::hotkeys::HotkeyService::registrationFailed, &window,
+                     [&window](huginn::model::HotkeyAction action, const QString& reason) {
+                         const QString label = action == huginn::model::HotkeyAction::ToggleMute
+                                                   ? QObject::tr("Mute shortcut")
+                                                   : QObject::tr("Deafen shortcut");
+                         window.showError(QObject::tr("%1: %2").arg(label, reason));
+                     });
     QObject::connect(session, &huginn::session::SessionController::voiceRosterChanged, &window,
                      &MainWindow::setVoiceRoster);
     QObject::connect(session, &huginn::session::SessionController::selfVoiceStateChanged, &window,

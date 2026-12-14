@@ -18,6 +18,7 @@
 
 #include "model/chat_model.h"
 #include "model/community_state.h"
+#include "model/hotkeys.h"
 #include "model/settings.h"
 #include "model/shell_state.h"
 #include "model/voice_state.h"
@@ -76,6 +77,10 @@ public:
     void setVoiceRoster(const QString& channelId, const huginn::model::VoiceRoster& roster);
     void setSelfVoiceState(bool muted, bool deafened);
     void setTransmissionMode(huginn::model::TransmissionMode mode);
+
+    /// Applies a global hotkey by flipping the same checkable actions as the
+    /// toolbar. It is ignored when no voice channel is joined.
+    void triggerHotkey(huginn::model::HotkeyAction action);
     void setMicrophoneLevel(double level);
     void showError(const QString& message);
     void noteMessage(const QString& channelId, bool mentioned);

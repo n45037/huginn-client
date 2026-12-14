@@ -35,7 +35,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   `src/app/preferences.*` with the bindings and the system-wide flag in
   `QSettings`. Unit-test the mapping, validation, and round-trip.
 
-- [ ] **Task 2 — Service and Windows backend.**
+- [x] **Task 2 — Service and Windows backend.**
   Add `src/app/hotkeys/hotkey_backend.h`, `hotkey_service.*`,
   `windows_hotkey_backend.cpp`, and `null_hotkey_backend.cpp`. The Windows
   backend registers `RegisterHotKey(nullptr, id, mods | MOD_NOREPEAT, vk)` on

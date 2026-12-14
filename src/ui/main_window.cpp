@@ -912,6 +912,20 @@ void MainWindow::setSelfVoiceState(bool muted, bool deafened) {
     renderVoiceStrip();
 }
 
+void MainWindow::triggerHotkey(huginn::model::HotkeyAction action) {
+    if (voiceChannelId_.isEmpty() && voiceChannelName_.isEmpty()) {
+        return;
+    }
+    switch (action) {
+    case huginn::model::HotkeyAction::ToggleMute:
+        muteAction_->trigger();
+        break;
+    case huginn::model::HotkeyAction::ToggleDeafen:
+        deafenAction_->trigger();
+        break;
+    }
+}
+
 void MainWindow::setTransmissionMode(huginn::model::TransmissionMode mode) {
     transmissionMode_ = mode;
     if (mode != huginn::model::TransmissionMode::PushToTalk && pushToTalkActive_) {
