@@ -52,7 +52,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   shows both actions, the system-wide toggle, platform support, and
   registration failures. Update Help → Keyboard shortcuts.
 
-- [ ] **Task 4 — Tests.**
+- [x] **Task 4 — Tests.**
   Add `tests/unit/test_hotkeys.cpp` covering the mapping, validation,
   preferences, and the service lifecycle against a fake backend. Extend
   `tests/widgets/test_settings_dialog.cpp` for the new page and capture

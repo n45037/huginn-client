@@ -247,6 +247,7 @@ private slots:
     void voiceControlsAndRoster();
     void incomingMessagesMarkUnread();
     void memberListPaneTogglesAndManages();
+    void globalHotkeysToggleAndRebind();
     void screenshots_data();
     void screenshots();
 };
@@ -584,6 +585,59 @@ void MainWindowTest::memberListPaneTogglesAndManages() {
     QSignalSpy manageSpy(&window, &MainWindow::manageCommunityRequested);
     manage->trigger();
     QCOMPARE(manageSpy.count(), 1);
+}
+
+void MainWindowTest::globalHotkeysToggleAndRebind() {
+    huginn::ui::applyTheme(*qApp, huginn::ui::ThemeMode::Dark);
+    MainWindow window(QStringLiteral("about"));
+    window.setShellState(connectedState());
+    window.setCommunity(communityForTest());
+    window.show();
+    QCoreApplication::processEvents();
+
+    auto* mute = window.findChild<QAction*>(QStringLiteral("muteAction"));
+    auto* deafen = window.findChild<QAction*>(QStringLiteral("deafenAction"));
+    QVERIFY(mute);
+    QVERIFY(deafen);
+    QSignalSpy muteSpy(&window, &MainWindow::selfMuteRequested);
+    QSignalSpy deafenSpy(&window, &MainWindow::selfDeafenRequested);
+
+    // Outside voice the toolbar actions are disabled and the hotkey is inert.
+    window.triggerHotkey(huginn::model::HotkeyAction::ToggleMute);
+    QCOMPARE(muteSpy.count(), 0);
+
+    window.setVoiceChannel(QStringLiteral("chn_01ARZ3NDEKTSV4RRFFQ69G5FCX"), false, false);
+    window.triggerHotkey(huginn::model::HotkeyAction::ToggleMute);
+    QCOMPARE(muteSpy.count(), 1);
+    QCOMPARE(muteSpy.at(0).at(0).toBool(), true);
+    QVERIFY(mute->isChecked());
+
+    window.triggerHotkey(huginn::model::HotkeyAction::ToggleDeafen);
+    QCOMPARE(deafenSpy.count(), 1);
+    QCOMPARE(deafenSpy.at(0).at(0).toBool(), true);
+    QVERIFY(deafen->isChecked());
+
+    huginn::model::HotkeyBindings bindings = huginn::model::defaultHotkeyBindings();
+    auto* muteBinding =
+        huginn::model::findHotkeyBinding(bindings, huginn::model::HotkeyAction::ToggleMute);
+    auto* deafenBinding =
+        huginn::model::findHotkeyBinding(bindings, huginn::model::HotkeyAction::ToggleDeafen);
+    QVERIFY(muteBinding != nullptr);
+    QVERIFY(deafenBinding != nullptr);
+    muteBinding->sequence = QStringLiteral("Ctrl+Alt+M");
+    deafenBinding->sequence.clear();
+    window.setHotkeyBindings(bindings);
+    QCOMPARE(mute->shortcut(), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_M));
+    QVERIFY(deafen->shortcut().isEmpty());
+
+    // The system-wide action still uses the action, not the QAction shortcut.
+    window.triggerHotkey(huginn::model::HotkeyAction::ToggleDeafen);
+    QCOMPARE(deafenSpy.count(), 2);
+    QCOMPARE(deafenSpy.at(1).at(0).toBool(), false);
+
+    window.clearVoiceChannel();
+    window.triggerHotkey(huginn::model::HotkeyAction::ToggleMute);
+    QCOMPARE(muteSpy.count(), 1);
 }
 
 void MainWindowTest::screenshots_data() {
