@@ -55,6 +55,9 @@ public:
 
     [[nodiscard]] model::ConnectionState state() const;
     [[nodiscard]] qint64 lastSequence() const;
+    /// The close code from the most recent socket disconnect. Zero means the
+    /// peer closed without a close frame.
+    [[nodiscard]] int lastCloseCode() const;
 
     /// C07 and later set this to false and call `acknowledge` after persisting.
     /// The default acknowledges as soon as the dispatch is emitted.
@@ -75,6 +78,12 @@ signals:
     void resyncRequired();
     void authRejected(const QString& reason);
     void fatal(const QString& message);
+    /// Reports a transport close with the WebSocket close code and reason. A
+    /// zero code is an abnormal close (no close frame).
+    void connectionLost(int code, const QString& reason);
+    /// Reports connection lifecycle details for the session log. Never carries
+    /// tokens, SDP, or message bodies.
+    void diagnostic(const QString& message);
 
 private:
     void attemptConnect();
@@ -94,7 +103,9 @@ private:
     QTimer* readyTimeout_ = nullptr;
     QTimer* ackTimer_ = nullptr;
     QTimer* reconnectTimer_ = nullptr;
+    QTimer* stallTimer_ = nullptr;
     QElapsedTimer ackClock_;
+    QElapsedTimer stallClock_;
 
     api::NestDiscovery discovery_;
     api::AuthTokens tokens_;
@@ -111,6 +122,8 @@ private:
     int heartbeatTimeoutMs_ = 0;
     qint64 maxPayloadBytes_ = 1024 * 1024;
     int backoffMs_ = 1000;
+    qint64 lastStallTickMs_ = -1;
+    int lastCloseCode_ = 0;
     bool started_ = false;
     bool stopping_ = false;
     bool ready_ = false;

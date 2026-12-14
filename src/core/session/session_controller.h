@@ -164,6 +164,9 @@ signals:
     void resyncRequired();
     void outboxSent(const QString& nonce);
     void errorOccurred(const QString& message);
+    /// Connection diagnostics for the session log. Never carries tokens or
+    /// message bodies.
+    void diagnostic(const QString& message);
 
 private:
     bool ensureCacheOpen();

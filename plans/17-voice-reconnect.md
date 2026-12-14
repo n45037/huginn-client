@@ -23,7 +23,7 @@ the 30 s heartbeat.
 
 ## Tasks (5 max)
 
-- [ ] **Task 1 — Gateway diagnostics.**
+- [x] **Task 1 — Gateway diagnostics.**
   Track the last close code and reason. Emit `connectionLost(code, reason)` and
   a human-readable `diagnostic(QString)` for close, reconnect scheduling,
   resume state, and session-thread stalls (250 ms tick, report lateness above

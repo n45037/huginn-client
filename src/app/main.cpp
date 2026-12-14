@@ -215,6 +215,8 @@ int main(int argc, char* argv[]) {
     QPointer<huginn::ui::CommunityDialog> communityDialog;
 
     qInfo().noquote() << huginn::build_info::summary();
+    QObject::connect(session, &huginn::session::SessionController::diagnostic, session,
+                     [](const QString& message) { qWarning().noquote() << "session:" << message; });
 
     huginn::ui::Notifier notifier(&application);
     QObject::connect(&window, &MainWindow::identityRequested, &window, [&window, &identityManager] {

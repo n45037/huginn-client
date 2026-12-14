@@ -221,6 +221,7 @@ SessionController::SessionController(QString dataDir, QObject* parent)
         });
     });
 
+    connect(&gateway_, &gateway::GatewayClient::diagnostic, this, &SessionController::diagnostic);
     connect(&gateway_, &gateway::GatewayClient::stateChanged, this,
             [this](model::ConnectionState state) {
                 emit stateChanged(state);

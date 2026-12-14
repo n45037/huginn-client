@@ -34,6 +34,8 @@ constexpr int kMinimumAckSpacingMs = 1000;
 constexpr int kAckDebounceMs = 500;
 constexpr int kMinimumBackoffMs = 1000;
 constexpr int kMaximumBackoffMs = 60000;
+constexpr int kStallTickMs = 250;
+constexpr int kStallWarnMs = 1000;
 constexpr qint64 kDefaultMaxPayload = 1024 * 1024;
 
 bool allowedGatewayUrl(const QUrl& url, QString* reason) {
@@ -67,13 +69,16 @@ bool allowedGatewayUrl(const QUrl& url, QString* reason) {
 GatewayClient::GatewayClient(QObject* parent)
     : QObject(parent), socket_(new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this)),
       helloTimeout_(new QTimer(this)), readyTimeout_(new QTimer(this)), ackTimer_(new QTimer(this)),
-      reconnectTimer_(new QTimer(this)) {
+      reconnectTimer_(new QTimer(this)), stallTimer_(new QTimer(this)) {
     helloTimeout_->setSingleShot(true);
     readyTimeout_->setSingleShot(true);
     ackTimer_->setSingleShot(true);
     ackTimer_->setTimerType(Qt::PreciseTimer);
     reconnectTimer_->setSingleShot(true);
+    stallTimer_->setInterval(kStallTickMs);
+    stallTimer_->setTimerType(Qt::PreciseTimer);
     ackClock_.start();
+    stallClock_.start();
 
     connect(socket_, &QWebSocket::connected, this,
             [this] { helloTimeout_->start(kHelloTimeoutMs); });
@@ -82,6 +87,13 @@ GatewayClient::GatewayClient(QObject* parent)
     connect(socket_, &QWebSocket::disconnected, this, [this] {
         const int code = static_cast<int>(socket_->closeCode());
         const QString reason = socket_->closeReason();
+        lastCloseCode_ = code;
+        if (!stopping_) {
+            emit connectionLost(code, reason);
+            emit diagnostic(QStringLiteral("gateway closed: code=%1 reason=%2")
+                                .arg(code)
+                                .arg(reason.isEmpty() ? QStringLiteral("(none)") : reason));
+        }
         ready_ = false;
         helloTimeout_->stop();
         readyTimeout_->stop();
@@ -164,6 +176,18 @@ GatewayClient::GatewayClient(QObject* parent)
     });
     connect(reconnectTimer_, &QTimer::timeout, this, [this] { attemptConnect(); });
     connect(ackTimer_, &QTimer::timeout, this, [this] { sendHeartbeatAck(); });
+    connect(stallTimer_, &QTimer::timeout, this, [this] {
+        const qint64 now = stallClock_.elapsed();
+        const qint64 previous = lastStallTickMs_;
+        lastStallTickMs_ = now;
+        if (previous < 0) {
+            return;
+        }
+        const qint64 lateness = now - previous - kStallTickMs;
+        if (lateness >= kStallWarnMs) {
+            emit diagnostic(QStringLiteral("session thread stalled for %1 ms").arg(lateness));
+        }
+    });
 }
 
 GatewayClient::~GatewayClient() {
@@ -178,6 +202,10 @@ model::ConnectionState GatewayClient::state() const {
 
 qint64 GatewayClient::lastSequence() const {
     return lastSequence_;
+}
+
+int GatewayClient::lastCloseCode() const {
+    return lastCloseCode_;
 }
 
 void GatewayClient::setAutoAck(bool enabled) {
@@ -210,6 +238,9 @@ void GatewayClient::start(const api::NestDiscovery& discovery, const api::AuthTo
     reconnectTimer_->stop();
     ackTimer_->stop();
     ackClock_.restart();
+    stallTimer_->start();
+    lastStallTickMs_ = -1;
+    stallClock_.restart();
 
     QString reason;
     if (!allowedGatewayUrl(discovery_.gatewayUrl, &reason)) {
@@ -233,6 +264,8 @@ void GatewayClient::stop() {
     helloTimeout_->stop();
     readyTimeout_->stop();
     ackTimer_->stop();
+    stallTimer_->stop();
+    lastStallTickMs_ = -1;
     lastAckSentAtMs_ = -1;
     socket_->close(QWebSocketProtocol::CloseCodeNormal, QString());
     setState(model::ConnectionState::Disconnected);
@@ -258,6 +291,9 @@ void GatewayClient::scheduleReconnect(const QString& reason, int minimumDelayMs)
         base + (jitter > 0 ? QRandomGenerator::global()->bounded(-jitter, jitter + 1) : 0);
     backoffMs_ = std::min(backoffMs_ * 2, kMaximumBackoffMs);
     setState(model::ConnectionState::Reconnecting);
+    emit diagnostic(QStringLiteral("gateway reconnect in %1 ms: %2")
+                        .arg(std::max(1, delay))
+                        .arg(reason.isEmpty() ? QStringLiteral("(no reason)") : reason));
     emit reconnecting(std::max(1, delay / 1000));
     reconnectTimer_->start(std::max(1, delay));
 }
@@ -373,6 +409,11 @@ void GatewayClient::handleReady(const QJsonObject& data) {
     resumeToken_ = resumeToken;
     heartbeatIntervalMs_ = data.value(QStringLiteral("heartbeat_interval_ms")).toInt();
     heartbeatTimeoutMs_ = data.value(QStringLiteral("heartbeat_timeout_ms")).toInt();
+    emit diagnostic(QStringLiteral("gateway ready: resumed=%1 last_seq=%2 heartbeat=%3/%4")
+                        .arg(resumed ? QStringLiteral("true") : QStringLiteral("false"))
+                        .arg(lastSequence)
+                        .arg(heartbeatIntervalMs_)
+                        .arg(heartbeatTimeoutMs_));
     setState(model::ConnectionState::Online);
     emit ready(sessionId_, userId_, displayName_, lastSequence, resumed);
     emit resyncRequired();
@@ -406,6 +447,9 @@ void GatewayClient::handleDispatch(const QJsonObject& document) {
         return; // duplicate
     }
     if (sequence != expectedSequence_) {
+        emit diagnostic(QStringLiteral("gateway sequence gap: expected=%1 received=%2")
+                            .arg(expectedSequence_)
+                            .arg(sequence));
         scheduleReconnect(QStringLiteral("sequence gap"));
         socket_->close(QWebSocketProtocol::CloseCodeNormal, QStringLiteral("sequence gap"));
         return;
@@ -473,6 +517,9 @@ void GatewayClient::sendHeartbeatAck() {
 }
 
 void GatewayClient::failAndClose(int code, const QString& reason) {
+    emit diagnostic(QStringLiteral("gateway closed locally: code=%1 reason=%2")
+                        .arg(code)
+                        .arg(reason.isEmpty() ? QStringLiteral("(none)") : reason));
     started_ = false;
     setState(model::ConnectionState::Offline);
     socket_->close(static_cast<QWebSocketProtocol::CloseCode>(code), reason);
