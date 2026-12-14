@@ -41,6 +41,10 @@ if ! command -v python3 >/dev/null 2>&1; then
     echo "live-test: python3 is required to pick a free loopback port" >&2
     exit 1
 fi
+if ! command -v curl >/dev/null 2>&1; then
+    echo "live-test: curl is required to wait for the disposable nest" >&2
+    exit 1
+fi
 
 rm -rf "$RUN_DIR"
 mkdir -p "$RUN_DIR/data"
