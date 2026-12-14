@@ -846,7 +846,9 @@ void SessionTest::refreshesTokensAndReidentifies() {
 
     auto tokens = fakegateway::makeTokens();
     const QDateTime now = QDateTime::currentDateTimeUtc();
-    tokens.accessExpiresAt = now.addSecs(61);
+    // Six seconds is short enough to refresh within the test window: tokens
+    // under two minutes refresh at half their lifetime.
+    tokens.accessExpiresAt = now.addSecs(6);
     tokens.refreshExpiresAt = now.addDays(30);
 
     huginn::session::SessionController session(dir.path());

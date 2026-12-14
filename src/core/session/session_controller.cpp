@@ -389,7 +389,11 @@ void SessionController::scheduleTokenRefresh() {
         return;
     }
     const QDateTime expires = tokens_.accessExpiresAt.toUTC();
-    const qint64 leadMs = QDateTime::currentDateTimeUtc().msecsTo(expires) - 60000;
+    const qint64 remainingMs = QDateTime::currentDateTimeUtc().msecsTo(expires);
+    // Refresh one minute before expiry. Very short-lived tokens refresh at
+    // half their lifetime instead, so the timer never hot-loops against a
+    // nest that issues second-scale access tokens.
+    const qint64 leadMs = remainingMs >= 120000 ? remainingMs - 60000 : remainingMs / 2;
     tokenRefreshTimer_->start(
         static_cast<int>(std::clamp<qint64>(leadMs, 1000, 24LL * 60 * 60 * 1000)));
 }

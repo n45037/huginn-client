@@ -385,8 +385,10 @@ client. One expired challenge is retried; persistent expiry is surfaced as an
 error. Tokens are kept in the same secure store as the identity seed and are
 never written to SQLite or logs.
 
-The reference client refreshes ahead of `access_expires_at` (one minute before
-expiry) instead of waiting for a rejected request. Refreshes are single-flight:
+The reference client refreshes ahead of `access_expires_at` — one minute
+before expiry, or at half the lifetime for tokens that expire within two
+minutes — instead of waiting for a rejected request. Refreshes are
+single-flight:
 concurrent callers wait on one request, and a `401 token_expired` on any REST
 call triggers one refresh and one retry of the original request. The rotated
 pair is persisted to the secure store through a `tokensRefreshed` signal, so a
